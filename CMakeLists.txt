@@ -19,8 +19,16 @@ add_library(t STATIC
     src/GradeSystem.cpp
     src/persistence.cpp
     src/utils.cpp
-    src/menus_stub.cpp
     src/user.cpp
+    # ---- 业务层（B）----
+    src/business/ranking.cpp
+    src/business/stats.cpp
+    src/business/ui.cpp
+    src/business/biz_common.cpp
+    src/business/student_menu.cpp
+    src/business/teacher_menu.cpp
+    # ---- 还未实现的菜单入口占位（只剩管理员端，C 负责）----
+    src/menus_stub.cpp
 )
 
 target_include_directories(t PUBLIC
