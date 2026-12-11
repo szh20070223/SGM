@@ -95,10 +95,39 @@ const std::vector<class_info>& classes() const;
 ```cpp
 bool set_score(stu_id, exam_name, subject, score);
 bool add_student(std::unique_ptr<Student> s);
+bool add_teacher(std::unique_ptr<Teacher> t);
 bool remove_student(const std::string& id);
+```
+
+### 批量导入（A 提供，C 的导入导出直接用）
+
+```cpp
+struct score_row {                 // 外部 CSV/TXT 由业务层解析成这些行
+    std::string stu_id, exam_name, exam_date, subject;   // exam_date 空 = 当天
+    double score = 0.0;
+};
+
+struct ImportResult {
+    std::size_t total = 0, imported = 0, skipped = 0;
+    std::vector<import_error> errors;   // {index, key, reason}
+    bool ok() const;                    // errors 为空且 imported == total
+};
+
 bool import_students_batch(const std::vector<Student>& batch,
                            ImportResult& result, bool skip_bad = false);
+bool import_scores_batch(const std::vector<score_row>& batch,
+                         ImportResult& result, bool skip_bad = false);
 ```
+
+导入语义：
+
+1. **整批只落盘一次**：N 条记录一共一次 `save()`，不要循环调 `add_student / set_score`。
+2. `skip_bad = false`（默认）**全或无**：任何一条不合格，一条都不写，`result.errors` 列出所有坏行（下标 + 定位 + 原因）。
+3. `skip_bad = true`：跳过坏行写入好行，`result.skipped` 计数，返回 `true` 表示至少写入一条。
+4. 学生导入会校验：学号非空 / 不重复（含批次内）/ 班级必须已存在 / 成绩 0~100。
+   所以 **先导班级，再导学生**；班级不存在时该行失败（`skip_bad` 可跳过）。
+5. 成绩导入会校验：学号必须存在 / 考试名与科目非空 / 分数 0~100 / 批次内同 (学号,考试,科目) 不重复。
+6. 落盘失败（磁盘满、目录不可写）会把内存改动**回滚**并返回 `false`，不会出现"界面显示成功、文件里没有"。
 
 ### 班级 / 科目（A 新增，C 的管理员端直接用）
 
@@ -152,8 +181,21 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
 - 主存储：`data/` 下 JSON，程序启动 `load()` 读入，写操作后立即 `save()`。
 - 文件：`students.json` `teachers.json` `admins.json` `classes.json` `subjects.json` `logs.json`。
 - 索引：`unordered_map<string, size_t>`，**内存派生数据，不落盘**，启动时 `rebuild_index()`。
-- 密码：`salt + FNV-1a hash` 存储，不存明文（课程演示级，生产应用 bcrypt/argon2）。
+- 密码：**当前是明文存储**（`user.cpp` 直接比对 `acc.pwd`）。README 早期写的
+  `salt + FNV-1a hash` 尚未实现，属于 core 待办；改的时候要一并做旧数据迁移。
 - 备份：直接复制 `data/` 目录即可；恢复同理。
+
+### 写盘安全（A 已实现）
+
+1. **原子写**：每个文件先写 `<name>.json.tmp`，成功后再整体替换正式文件。
+   写到一半崩溃只会留下 `.tmp`，正式文件保持上一次的完整内容，**不会被截断成半截 JSON**。
+2. **写失败会返回 `false`**：`save()` 现在检查流状态与 `rename` 结果，磁盘满 / 目录不可写都能发现；
+   批量导入据此回滚内存改动。
+3. **坏文件保护**：`load()` 发现任何 JSON 解析失败时，
+   - 把该文件备份成 `<文件>.bak`（不再覆盖原件），
+   - 置内部标记，**本次启动所有 `save()` 一律拒绝**，
+   - `main()` 直接中止并提示，而不是"用空数据集继续"。
+     这一条修掉了旧版的真实数据丢失隐患：以前坏一个字符，下次任意写操作就会把整份数据写成 `[]`。
 
 ---
 

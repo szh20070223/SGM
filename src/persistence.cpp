@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iostream>
 #include <filesystem>
+#include <system_error>
 
 using nlohmann::json;
 
@@ -105,21 +106,58 @@ static bool read_user_file(const std::string& f, std::vector<std::unique_ptr<T>>
     }
 }
 
+// 普通数组文件（班级 / 科目 / 日志）：文件不存在算空数据，解析失败才算失败
+template <typename T>
+static bool read_array_file(const std::string& f, std::vector<T>& out) {
+    std::ifstream in(f);
+    if (!in) return true;
+    try {
+        json j; in >> j;
+        out = j.get<std::vector<T>>();
+        return true;
+    } catch (const std::exception& e) {
+        std::cerr << "[load] " << f << " 解析失败: " << e.what() << "\n";
+        return false;
+    }
+}
+
+bool GradeSystem::poison_load(const std::string& file, const std::string& reason) {
+    save_blocked_ = true;                  // 关键：本次启动一律不再写盘
+    std::cerr << "\n[数据保护] " << file << "：" << reason << "\n"
+              << "[数据保护] 本次启动已禁止写盘，避免把原始数据覆盖成空。\n";
+
+    // 尽力留一份 .bak 供人工恢复；备份失败不影响"禁止写盘"的结论
+    std::error_code ec;
+    const std::string bak = file + ".bak";
+    std::filesystem::copy_file(file, bak,
+                               std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec)
+        std::cerr << "[数据保护] 备份失败（" << ec.message()
+                  << "），请先手动备份 " << file << "\n";
+    else
+        std::cerr << "[数据保护] 已备份为 " << bak << "\n";
+    return false;
+}
+
 bool GradeSystem::load_students(const std::string& f) {
     std::vector<Student> raw;
-    return read_user_file<Student>(f, students_, raw);
+    if (read_user_file<Student>(f, students_, raw)) return true;
+    return poison_load(f, "学生文件解析失败");
 }
 bool GradeSystem::load_teachers(const std::string& f) {
     std::vector<Teacher> raw;
-    return read_user_file<Teacher>(f, teachers_, raw);
+    if (read_user_file<Teacher>(f, teachers_, raw)) return true;
+    return poison_load(f, "教师文件解析失败");
 }
 bool GradeSystem::load_admins(const std::string& f) {
     std::vector<Admin> raw;
-    return read_user_file<Admin>(f, admins_, raw);
+    if (read_user_file<Admin>(f, admins_, raw)) return true;
+    return poison_load(f, "管理员文件解析失败");
 }
 
 bool GradeSystem::load(const std::string& dir) {
     data_dir_ = dir;
+    save_blocked_ = false;                 // 重新 load 时重置保护开关
     students_.clear(); teachers_.clear(); admins_.clear();
     classes_.clear(); subjects_.clear(); logs_.clear();
 
@@ -128,42 +166,96 @@ bool GradeSystem::load(const std::string& dir) {
     ok &= load_teachers(dir + "/teachers.json");
     ok &= load_admins  (dir + "/admins.json");
 
-    // 班级 / 科目 / 日志
-    try {
-        std::ifstream cf(dir + "/classes.json");
-        if (cf) { json j; cf >> j; classes_ = j.get<std::vector<class_info>>(); }
-        std::ifstream sf(dir + "/subjects.json");
-        if (sf) { json j; sf >> j; subjects_ = j.get<std::vector<std::string>>(); }
-        std::ifstream lf(dir + "/logs.json");
-        if (lf) { json j; lf >> j; logs_ = j.get<std::vector<log_entry>>(); }
-    } catch (const std::exception& e) {
-        std::cerr << "[load] 附属文件解析失败: " << e.what() << "\n";
+    // 班级 / 科目 / 日志：分别判断，坏哪个就备份哪个
+    if (!read_array_file(dir + "/classes.json", classes_)) {
+        poison_load(dir + "/classes.json", "班级文件解析失败");
         ok = false;
     }
+    if (!read_array_file(dir + "/subjects.json", subjects_)) {
+        poison_load(dir + "/subjects.json", "科目文件解析失败");
+        ok = false;
+    }
+    if (!read_array_file(dir + "/logs.json", logs_)) {
+        poison_load(dir + "/logs.json", "日志文件解析失败");
+        ok = false;
+    }
+
     rebuild_index();
-    return ok;
+    return ok;                             // 任一文件损坏都返回 false
 }
 
 // ---------- save ----------
+namespace {
+
+// 原子写：先写 <file>.tmp，再整体替换正式文件。
+// 中途崩溃只会留下 .tmp，正式文件仍是上一次的完整内容，不会被截断成半截 JSON。
+bool write_json_file(const std::string& path, const json& data) {
+    const std::string tmp = path + ".tmp";
+    std::error_code ec;
+
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            std::cerr << "[save] 无法写入 " << tmp << "（目录不可写？）\n";
+            return false;
+        }
+        out << data.dump(2);
+        out.flush();
+        if (!out) {
+            std::cerr << "[save] 写入失败 " << tmp << "（磁盘满或权限不足）\n";
+            out.close();
+            std::filesystem::remove(tmp, ec);
+            return false;
+        }
+        out.close();
+        if (!out) {
+            std::cerr << "[save] 关闭文件失败 " << tmp << "\n";
+            std::filesystem::remove(tmp, ec);
+            return false;
+        }
+    }
+
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) {   // 目标已存在时某些平台 rename 会失败：退化为"先删再改名"
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+        std::filesystem::rename(tmp, path, ec);
+        if (ec) {
+            std::cerr << "[save] 替换 " << path << " 失败：" << ec.message() << "\n";
+            std::filesystem::remove(tmp, ignored);
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
 bool GradeSystem::save() const {
+    if (save_blocked_) {
+        std::cerr << "[save] 已拒绝：本次启动时发现有数据文件损坏，"
+                     "为避免覆盖原始数据，请先修复或清理 data/ 目录\n";
+        return false;
+    }
+
     try {
         std::filesystem::create_directories(data_dir_);
 
         json js = json::array();
         for (auto& p : students_) js.push_back(*p);
-        std::ofstream(data_dir_ + "/students.json") << js.dump(2);
+        if (!write_json_file(data_dir_ + "/students.json", js)) return false;
 
         json jt = json::array();
         for (auto& p : teachers_) jt.push_back(*p);
-        std::ofstream(data_dir_ + "/teachers.json") << jt.dump(2);
+        if (!write_json_file(data_dir_ + "/teachers.json", jt)) return false;
 
         json ja = json::array();
         for (auto& p : admins_) ja.push_back(*p);
-        std::ofstream(data_dir_ + "/admins.json") << ja.dump(2);
+        if (!write_json_file(data_dir_ + "/admins.json", ja)) return false;
 
-        std::ofstream(data_dir_ + "/classes.json")  << json(classes_).dump(2);
-        std::ofstream(data_dir_ + "/subjects.json") << json(subjects_).dump(2);
-        std::ofstream(data_dir_ + "/logs.json")     << json(logs_).dump(2);
+        if (!write_json_file(data_dir_ + "/classes.json", json(classes_))) return false;
+        if (!write_json_file(data_dir_ + "/subjects.json", json(subjects_))) return false;
+        if (!write_json_file(data_dir_ + "/logs.json", json(logs_))) return false;
         return true;
     } catch (const std::exception& e) {
         std::cerr << "[save] 失败: " << e.what() << "\n";

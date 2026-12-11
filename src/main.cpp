@@ -41,8 +41,12 @@ int main() {
     std::cout << std::unitbuf;                    // 每步立即输出，避免管道下不刷新
 
     GradeSystem sys;
-    if (!sys.load("data"))
-        std::cout << "警告：数据读取有异常，已用空数据集继续。\n";
+    if (!sys.load("data")) {
+        std::cout << "数据文件损坏或无法读取：为避免覆盖原始数据，程序已中止。\n"
+                  << "损坏文件已备份为 data/*.bak，修复后重新运行；\n"
+                  << "确认要放弃这些数据，删除 data/ 目录即可重新开始。\n";
+        return 1;
+    }
 
     // README §三 承诺的行为：首次运行没有管理员就建一个 admin/admin123
     if (sys.find_admin("admin") == nullptr) {

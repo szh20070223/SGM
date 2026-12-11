@@ -2,6 +2,7 @@
 #include "utils.h"
 #include <algorithm>
 #include <cctype>
+#include <unordered_set>
 
 void GradeSystem::rebuild_index() {
     stu_index_.clear(); teacher_index_.clear(); admin_index_.clear();
@@ -133,22 +134,30 @@ bool GradeSystem::remove_student(const std::string& id) {
     return true;
 }
 
+// 往学生的 grades 里写一条成绩，不落盘：set_score 和批量导入共用
+bool GradeSystem::apply_score(Student& s, const std::string& exam_name,
+                              const std::string& exam_date, const std::string& subject,
+                              double score) {
+    exam_record* er = nullptr;
+    for (auto& e : s.grades)
+        if (e.exam_name == exam_name) { er = &e; break; }
+    if (!er) {
+        s.grades.push_back({exam_name, exam_date, {}});
+        er = &s.grades.back();
+    }
+    for (auto& g : er->grades)
+        if (g.subject == subject) { g.score = score; return true; }
+    er->grades.push_back({subject, score});
+    return true;
+}
+
 bool GradeSystem::set_score(const std::string& stu_id, const std::string& exam_name,
                             const std::string& subject, double score) {
     if (score < 0.0 || score > 100.0) return false;      // 合法区间校验
     Student* s = find_student(stu_id);
     if (!s) return false;
 
-    exam_record* er = nullptr;
-    for (auto& e : s->grades)
-        if (e.exam_name == exam_name) { er = &e; break; }
-    if (!er) {
-        s->grades.push_back({exam_name, now_date(), {}});
-        er = &s->grades.back();
-    }
-    for (auto& g : er->grades)
-        if (g.subject == subject) { g.score = score; save(); return true; }
-    er->grades.push_back({subject, score});
+    apply_score(*s, exam_name, now_date(), subject, score);
     save();
     return true;
 }
@@ -355,6 +364,149 @@ bool GradeSystem::rename_subject(const std::string& from, const std::string& to)
                 if (g.subject == a) g.subject = b;
     }
     save();
+    return true;
+}
+
+// ============================================================
+//  批量导入（A 提供，C 的导入导出用）
+//
+//  设计要点：
+//   - 先把整批校验完，再统一写入，最后只 save() 一次（N 条记录 1 次落盘）；
+//   - skip_bad = false（默认）全或无：任何一条不合格就一条都不写；
+//   - 落盘失败回滚内存改动，避免"界面说成功、文件里没有"；
+//   - 外部 CSV/TXT 的解析在业务层（C），这里只接收解析好的结构体。
+// ============================================================
+namespace {
+
+// 校验一条学生记录；返回空串表示通过，否则是失败原因
+std::string check_student_row(GradeSystem& sys, const Student& row,
+                              const std::unordered_set<std::string>& seen) {
+    const std::string id = trim_copy(row.acc.id);
+    if (id.empty()) return "学号为空白";
+    if (sys.find_student(id) != nullptr) return "学号已存在：" + id;
+    if (seen.count(id) != 0) return "批次内学号重复：" + id;
+
+    const std::string cid = trim_copy(row.class_id);
+    if (!cid.empty() && sys.find_class(cid) == nullptr) return "班级不存在：" + cid;
+
+    for (const auto& e : row.grades) {
+        if (trim_copy(e.exam_name).empty()) return "考试名称为空白";
+        for (const auto& g : e.grades) {
+            if (trim_copy(g.subject).empty()) return "科目名称为空白";
+            if (!(g.score >= 0.0 && g.score <= 100.0))
+                return "分数超出 0~100：" + trim_copy(g.subject);
+        }
+    }
+    return "";
+}
+
+} // namespace
+
+bool GradeSystem::import_students_batch(const std::vector<Student>& batch,
+                                        ImportResult& result, bool skip_bad) {
+    result = ImportResult{};
+    result.total = batch.size();
+
+    std::unordered_set<std::string> seen;
+    std::vector<const Student*> accepted;
+
+    for (std::size_t i = 0; i < batch.size(); ++i) {
+        const Student& row = batch[i];
+        const std::string reason = check_student_row(*this, row, seen);
+        if (!reason.empty()) {
+            const std::string id = trim_copy(row.acc.id);
+            result.errors.push_back({i, id.empty() ? row.acc.name : id, reason});
+            if (skip_bad) { ++result.skipped; continue; }
+            return false;                       // 全或无：一条都不写
+        }
+        seen.insert(trim_copy(row.acc.id));
+        accepted.push_back(&row);
+    }
+    if (accepted.empty()) return false;         // 全是坏行，没有可写的
+
+    const std::size_t old_size = students_.size();
+    for (const Student* row : accepted) {
+        auto st = std::make_unique<Student>(*row);
+        st->acc.id  = trim_copy(st->acc.id);
+        st->class_id = trim_copy(st->class_id);
+        students_.push_back(std::move(st));
+    }
+
+    if (!save()) {                              // 落盘失败：回滚内存
+        students_.resize(old_size);
+        rebuild_index();
+        result.imported = 0;
+        result.skipped  = 0;
+        result.errors.push_back({0, "", "落盘失败，本批未写入（请检查 data/ 目录是否可写）"});
+        return false;
+    }
+
+    rebuild_index();
+    result.imported = accepted.size();
+    return true;
+}
+
+bool GradeSystem::import_scores_batch(const std::vector<score_row>& batch,
+                                      ImportResult& result, bool skip_bad) {
+    result = ImportResult{};
+    result.total = batch.size();
+
+    struct pending {
+        Student* stu;
+        const score_row* row;
+    };
+    std::vector<pending> accepted;
+    std::unordered_set<std::string> seen;
+
+    for (std::size_t i = 0; i < batch.size(); ++i) {
+        const score_row& r = batch[i];
+        const std::string stu_id = trim_copy(r.stu_id);
+        const std::string exam   = trim_copy(r.exam_name);
+        const std::string subj   = trim_copy(r.subject);
+        Student* stu = find_student(stu_id);
+
+        std::string reason;
+        if (stu == nullptr)                       reason = "学号不存在：" + stu_id;
+        else if (exam.empty())                    reason = "考试名称为空白";
+        else if (subj.empty())                    reason = "科目名称为空白";
+        else if (!(r.score >= 0.0 && r.score <= 100.0)) reason = "分数超出 0~100";
+        else {
+            const std::string key = stu_id + '\x1f' + exam + '\x1f' + subj;
+            if (!seen.insert(key).second)
+                reason = "批次内重复：同一学生 / 同一考试 / 同一科目";
+        }
+
+        if (!reason.empty()) {
+            result.errors.push_back({i, stu_id + " / " + exam + " / " + subj, reason});
+            if (skip_bad) { ++result.skipped; continue; }
+            return false;                         // 全或无：一条都不写
+        }
+        accepted.push_back({stu, &r});
+    }
+    if (accepted.empty()) return false;
+
+    // 落盘失败要能回滚，先记下受影响学生原来的成绩
+    std::unordered_map<Student*, std::vector<exam_record>> backup;
+    for (const auto& p : accepted)
+        if (backup.count(p.stu) == 0) backup[p.stu] = p.stu->grades;
+
+    for (const auto& p : accepted) {
+        const std::string date = trim_copy(p.row->exam_date).empty()
+                                     ? now_date()
+                                     : trim_copy(p.row->exam_date);
+        apply_score(*p.stu, trim_copy(p.row->exam_name), date,
+                    trim_copy(p.row->subject), p.row->score);
+    }
+
+    if (!save()) {
+        for (auto& kv : backup) kv.first->grades = std::move(kv.second);
+        result.imported = 0;
+        result.skipped  = 0;
+        result.errors.push_back({0, "", "落盘失败，本批未写入（请检查 data/ 目录是否可写）"});
+        return false;
+    }
+
+    result.imported = accepted.size();
     return true;
 }
 

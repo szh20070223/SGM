@@ -6,6 +6,36 @@
 #include <unordered_map>
 #include <string>
 
+// ============================================================
+//  批量导入的结果结构（C 的导入导出用）
+//
+//  约定：一次批量操作只在最后落盘一次；失败时 result.errors 里列出每一条
+//  不合格记录（下标 + 定位信息 + 原因），调用方可以直接打印给用户。
+// ============================================================
+struct import_error {
+    std::size_t index = 0;   // 该条记录在 batch 里的下标（从 0 开始）
+    std::string key;         // 定位信息：学号，或 "学号/考试/科目"
+    std::string reason;      // 人可读的失败原因
+};
+
+struct ImportResult {
+    std::size_t total = 0;    // 提交条数
+    std::size_t imported = 0; // 实际写入条数
+    std::size_t skipped = 0;  // skip_bad 模式下被跳过的条数
+    std::vector<import_error> errors;
+
+    bool ok() const { return errors.empty() && imported == total; }
+};
+
+// 成绩导入的一行（外部 CSV/TXT 由业务层解析成这些行，JSON 库只管落盘）
+struct score_row {
+    std::string stu_id;
+    std::string exam_name;
+    std::string exam_date;   // 可空；空则用当天
+    std::string subject;
+    double score = 0.0;
+};
+
 class GradeSystem {
 public:
     GradeSystem() = default;
@@ -70,12 +100,29 @@ public:
     bool set_score(const std::string& stu_id, const std::string& exam_name,
                    const std::string& subject, double score);   // 0~100 校验
 
+    // ---- 批量导入（内部只 save() 一次；整批校验通过才落盘）----
+    // skip_bad = false：全或无，任何一条不合格都不写数据，返回 false
+    // skip_bad = true ：跳过不合格记录，写入合格的，result.skipped 计数
+    // 返回 true 表示至少写入了一条且已成功落盘
+    bool import_students_batch(const std::vector<Student>& batch,
+                               ImportResult& result, bool skip_bad = false);
+    bool import_scores_batch(const std::vector<score_row>& batch,
+                             ImportResult& result, bool skip_bad = false);
+
     const std::string& data_dir() const { return data_dir_; }
 
 private:
     bool load_students(const std::string& f);
     bool load_teachers(const std::string& f);
     bool load_admins(const std::string& f);
+
+    // 往学生的 grades 里写入一条成绩但不落盘（set_score 与批量导入共用）
+    static bool apply_score(Student& s, const std::string& exam_name,
+                            const std::string& exam_date, const std::string& subject,
+                            double score);
+
+    // load 发现文件损坏时调用：备份成 <文件>.bak、禁止后续 save，避免覆盖原始数据
+    bool poison_load(const std::string& file, const std::string& reason);
 
     std::string data_dir_ = "data";
     std::vector<std::unique_ptr<Student>> students_;
@@ -89,6 +136,9 @@ private:
     std::unordered_map<std::string, size_t> stu_index_;
     std::unordered_map<std::string, size_t> teacher_index_;
     std::unordered_map<std::string, size_t> admin_index_;
+
+    // load 有任何一个文件损坏就置 true，之后 save() 一律拒绝（宁可不存，也不覆盖）
+    bool save_blocked_ = false;
 };
 
 #endif
