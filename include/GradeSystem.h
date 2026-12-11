@@ -35,6 +35,33 @@ public:
     const std::vector<std::string>& subjects() const { return subjects_; }
     const std::vector<class_info>& classes() const { return classes_; }
 
+    // ---- 班级 / 科目（A 提供，C 的管理员端使用）----
+    // 数据仍落在 classes.json / subjects.json（persistence.cpp 已支持，无需改动）
+    // 所有写操作内部自动 save()；返回 false 表示校验不通过，且不改动任何数据
+    const class_info* find_class(const std::string& class_id) const;
+
+    bool add_class(const class_info& c);            // class_id 去空白后不能为空/重复；
+                                                    // head_teacher_id 非空时必须已存在
+    bool update_class(const class_info& c);         // 按 class_id 定位，覆盖其余三个字段
+    bool remove_class(const std::string& class_id); // 班内还有学生时拒绝；成功时顺带清掉
+                                                    // 教师 teach_class_ids 里的引用
+    bool assign_head_teacher(const std::string& class_id,
+                             const std::string& teacher_id); // 空 teacher_id = 取消班主任
+    bool set_student_class(const std::string& stu_id,
+                           const std::string& class_id);     // 空 class_id = 取消分班
+    bool add_teacher_class(const std::string& teacher_id,
+                           const std::string& class_id);     // 幂等，B 的 classes_for_teacher 依赖它
+    bool remove_teacher_class(const std::string& teacher_id,
+                              const std::string& class_id);
+
+    bool has_subject(const std::string& subject) const;
+    bool add_subject(const std::string& subject);          // 去首尾空白，重复则拒绝
+    bool remove_subject(const std::string& subject,
+                        bool force = false);              // 仍有成绩引用时默认拒绝
+    bool rename_subject(const std::string& from,
+                        const std::string& to);           // 同步改所有学生成绩里的科目名
+    std::size_t count_scores_of_subject(const std::string& subject) const;
+
     // ---- 写操作（内部自动 save）----
     bool add_student(std::unique_ptr<Student> s);
     bool add_teacher(std::unique_ptr<Teacher> t);

@@ -52,7 +52,7 @@ project/
 ├── src/
 │   ├── GradeSystem.cpp      # [A] 登录 / 索引 / CRUD
 │   ├── persistence.cpp      # [A] JSON load / save
-│   ├── global_information.cpp  # [A] 用户相关实现
+│   ├── user.cpp             # [A] 用户相关实现（原 global_information.cpp）
 │   ├── utils.cpp            # [A]
 │   ├── menus_stub.cpp       # [B/C] 替换为自己的菜单实现
 │   └── main.cpp             # [A] 登录循环 + 角色分发
@@ -61,7 +61,7 @@ project/
 
 | 成员 | 负责模块 | 文件边界 |
 |---|---|---|
-| A（本人） | core：模型 / 持久化 / 账号 / 索引 / 校验 | `include/model.h` `GradeSystem.h` `src/GradeSystem.cpp` `persistence.cpp` `global_information.cpp` `utils.cpp` `main.cpp` |
+| A（本人） | core：模型 / 持久化 / 账号 / 索引 / 校验 | `include/model.h` `GradeSystem.h` `src/GradeSystem.cpp` `persistence.cpp` `user.cpp` `utils.cpp` `main.cpp` |
 
 ---
 
@@ -100,6 +100,41 @@ bool import_students_batch(const std::vector<Student>& batch,
                            ImportResult& result, bool skip_bad = false);
 ```
 
+### 班级 / 科目（A 新增，C 的管理员端直接用）
+
+```cpp
+// 班级
+const class_info* find_class(const std::string& class_id) const;
+bool add_class(const class_info& c);
+bool update_class(const class_info& c);
+bool remove_class(const std::string& class_id);
+bool assign_head_teacher(const std::string& class_id, const std::string& teacher_id);
+bool set_student_class(const std::string& stu_id, const std::string& class_id);
+bool add_teacher_class(const std::string& teacher_id, const std::string& class_id);
+bool remove_teacher_class(const std::string& teacher_id, const std::string& class_id);
+
+// 科目
+bool has_subject(const std::string& subject) const;
+bool add_subject(const std::string& subject);
+bool remove_subject(const std::string& subject, bool force = false);
+bool rename_subject(const std::string& from, const std::string& to);
+std::size_t count_scores_of_subject(const std::string& subject) const;
+```
+
+语义约定：
+
+1. 字符串参数一律先去掉首尾空白；`class_id` 按去空白后的值存储。
+2. 返回 `false` = 校验没过，**且一处数据都没改**（不会出现改了一半又被 `save()` 落盘）。
+3. 空串有语义：`set_student_class(id, "")` 取消分班，`assign_head_teacher(cid, "")` 取消班主任。
+4. 删除有引用的数据默认拒绝：删班前先看 `students_of_class(cid).size()`，删科目前先看
+   `count_scores_of_subject()`；确认后才用 `remove_subject(..., true)` 强删（历史成绩保留原科目名）。
+5. **班主任 ≠ 任教班级**：`assign_head_teacher` 只写 `class_info.head_teacher_id`；
+   教师端能看到哪些班由 `teacher.teach_class_ids` 决定，用
+   `add_teacher_class / remove_teacher_class` 维护（对应 B 的 `classes_for_teacher()`：
+   非空就只认这些班，为空则退回全部班级）。
+6. 科目改名会连所有学生历史成绩里的科目名一起改，避免排名 / 统计里出现"新旧两个科目"。
+7. 班级 / 科目仍存 `classes.json` / `subjects.json`，写操作内部已 `save()`，不新增索引。
+
 ### 规则
 
 1. **不得直接访问 `GradeSystem` 私有成员**，一律走公有方法。
@@ -107,6 +142,8 @@ bool import_students_batch(const std::vector<Student>& batch,
 3. 改密码统一调 `modify_password`，不要自行拼 hash。
 4. 批量操作调 `import_*_batch`，**不要循环调 `add_student`**（避免 N 次落盘）。
 5. 修改 `GradeSystem.h` 公共接口须在群里通知，改完全组拉最新。
+6. 建班 / 分班 / 建科目一律走上面那组方法，**不要自己去改 `classes()` 返回的 vector**
+   （那是 `const` 引用，改不进去；要改只能走方法，否则不会落盘）。
 
 ---
 
