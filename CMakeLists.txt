@@ -18,6 +18,7 @@ target_include_directories(nlohmann_json INTERFACE
 add_library(t STATIC
     src/GradeSystem.cpp
     src/persistence.cpp
+    src/utils.cpp
     src/menus_stub.cpp
     src/user.cpp
 )
