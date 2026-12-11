@@ -35,7 +35,13 @@ public:
     virtual std::string role_name() const = 0;
 
     bool check_password(const std::string& pwd) const;
-    void set_password(const std::string& pwd);          // 生成 salt + hash
+    void set_password(const std::string& pwd);          // 生成 salt + 迭代 hash，不存明文
+
+    // 密码存储格式：fnv1a$<迭代次数>$<salt 十六进制>$<digest 十六进制>
+    // 旧版本的数据里可能是明文，is_hashed() 用来判断并触发迁移
+    static bool is_hashed(const std::string& stored);
+    static std::string hash_password(const std::string& pwd);
+
     void add_login_record(const std::string& time);
 };
 

@@ -181,8 +181,12 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
 - 主存储：`data/` 下 JSON，程序启动 `load()` 读入，写操作后立即 `save()`。
 - 文件：`students.json` `teachers.json` `admins.json` `classes.json` `subjects.json` `logs.json`。
 - 索引：`unordered_map<string, size_t>`，**内存派生数据，不落盘**，启动时 `rebuild_index()`。
-- 密码：**当前是明文存储**（`user.cpp` 直接比对 `acc.pwd`）。README 早期写的
-  `salt + FNV-1a hash` 尚未实现，属于 core 待办；改的时候要一并做旧数据迁移。
+- 密码：**加盐 + 迭代 FNV-1a**，不存明文。存储格式
+  `fnv1a$<迭代次数>$<salt:16 位十六进制>$<digest:16 位十六进制>`，
+  迭代 10000 次，比对用常量时间。迭代次数随密文存，方便以后调高不破坏旧数据。
+  - 旧数据里的明文密码**在下次登录成功时自动升级**成哈希并落盘，无需手动迁移。
+  - `add_*` / 批量导入进来的明文密码会在入库时自动转成哈希。
+  - 课程级实现：FNV-1a 不是密码学安全的 KDF，生产应换 bcrypt / scrypt / argon2。
 - 备份：直接复制 `data/` 目录即可；恢复同理。
 
 ### 写盘安全（A 已实现）

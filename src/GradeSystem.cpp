@@ -4,6 +4,16 @@
 #include <cctype>
 #include <unordered_set>
 
+namespace {
+
+// 把可能的明文密码转成加盐哈希：旧版本数据、以及外部导入的行都走这里
+void ensure_hashed(User& u) {
+    if (!u.acc.pwd.empty() && !User::is_hashed(u.acc.pwd))
+        u.set_password(u.acc.pwd);
+}
+
+} // namespace
+
 void GradeSystem::rebuild_index() {
     stu_index_.clear(); teacher_index_.clear(); admin_index_.clear();
     for (size_t i = 0; i < students_.size(); ++i) stu_index_[students_[i]->acc.id] = i;
@@ -31,6 +41,10 @@ User* GradeSystem::login(Role r, const std::string& id, const std::string& pwd) 
         }
     }
     if (!u || u->acc.disabled || !u->check_password(pwd)) return nullptr;
+
+    // 旧版本的明文密码：登录成功后原地升级成加盐哈希，随本次 save() 落盘
+    if (!u->acc.pwd.empty() && !User::is_hashed(u->acc.pwd))
+        u->set_password(pwd);
 
     u->add_login_record(now_string());
     append_log(id, u->role_name(), "login", "登录成功");
@@ -100,6 +114,7 @@ std::vector<Student*> GradeSystem::students_of_class(const std::string& class_id
 
 bool GradeSystem::add_student(std::unique_ptr<Student> s) {
     if (!s || s->acc.id.empty() || stu_index_.count(s->acc.id)) return false;
+    ensure_hashed(*s);                       // 外部传进来的明文密码在这里落成哈希
     students_.push_back(std::move(s));
     stu_index_[students_.back()->acc.id] = students_.size() - 1;
     save();
@@ -107,6 +122,7 @@ bool GradeSystem::add_student(std::unique_ptr<Student> s) {
 }
 bool GradeSystem::add_teacher(std::unique_ptr<Teacher> t) {
     if (!t || t->acc.id.empty() || teacher_index_.count(t->acc.id)) return false;
+    ensure_hashed(*t);
     teachers_.push_back(std::move(t));
     teacher_index_[teachers_.back()->acc.id] = teachers_.size() - 1;
     save();
@@ -114,6 +130,7 @@ bool GradeSystem::add_teacher(std::unique_ptr<Teacher> t) {
 }
 bool GradeSystem::add_admin(std::unique_ptr<Admin> a) {
     if (!a || a->acc.id.empty() || admin_index_.count(a->acc.id)) return false;
+    ensure_hashed(*a);
     admins_.push_back(std::move(a));
     admin_index_[admins_.back()->acc.id] = admins_.size() - 1;
     save();
@@ -429,6 +446,7 @@ bool GradeSystem::import_students_batch(const std::vector<Student>& batch,
         auto st = std::make_unique<Student>(*row);
         st->acc.id  = trim_copy(st->acc.id);
         st->class_id = trim_copy(st->class_id);
+        ensure_hashed(*st);                  // 导入行里的明文密码同样落成哈希
         students_.push_back(std::move(st));
     }
 
