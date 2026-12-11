@@ -65,6 +65,13 @@ public:
     const std::vector<std::string>& subjects() const { return subjects_; }
     const std::vector<class_info>& classes() const { return classes_; }
 
+    // ---- 审计日志（只读，C 的管理员端用来展示"谁做了什么"）----
+    // logs.json 只保留最近 log_limit() 条，防止文件无限增长
+    static constexpr std::size_t log_limit() { return 2000; }
+    const std::vector<log_entry>& logs() const { return logs_; }
+    // 最近 n 条，最新的在前；n = 0 表示全部（同样最新在前）
+    std::vector<log_entry> recent_logs(std::size_t n = 0) const;
+
     // ---- 班级 / 科目（A 提供，C 的管理员端使用）----
     // 数据仍落在 classes.json / subjects.json（persistence.cpp 已支持，无需改动）
     // 所有写操作内部自动 save()；返回 false 表示校验不通过，且不改动任何数据
@@ -123,6 +130,9 @@ private:
 
     // load 发现文件损坏时调用：备份成 <文件>.bak、禁止后续 save，避免覆盖原始数据
     bool poison_load(const std::string& file, const std::string& reason);
+
+    // 日志超过上限时丢掉最旧的，保持最近 log_limit() 条
+    void trim_logs();
 
     std::string data_dir_ = "data";
     std::vector<std::unique_ptr<Student>> students_;

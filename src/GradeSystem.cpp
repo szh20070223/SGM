@@ -90,6 +90,7 @@ bool GradeSystem::set_disabled(Role r, const std::string& id, bool disabled) {
 void GradeSystem::append_log(const std::string& user_id, const std::string& role,
                              const std::string& action, const std::string& detail) {
     logs_.push_back({now_string(), user_id, role, action, detail});
+    trim_logs();
 }
 
 Student* GradeSystem::find_student(const std::string& id) {
@@ -110,6 +111,23 @@ std::vector<Student*> GradeSystem::students_of_class(const std::string& class_id
     for (auto& p : students_)
         if (p->class_id == class_id) out.push_back(p.get());
     return out;
+}
+
+// 审计日志：最近 n 条，最新的在前（管理员端直接按顺序打印即可）
+std::vector<log_entry> GradeSystem::recent_logs(std::size_t n) const {
+    const std::size_t take = (n == 0 || n > logs_.size()) ? logs_.size() : n;
+    std::vector<log_entry> out;
+    out.reserve(take);
+    for (std::size_t i = 0; i < take; ++i)
+        out.push_back(logs_[logs_.size() - 1 - i]);
+    return out;
+}
+
+// 只保留最近 log_limit() 条：logs.json 不会无限膨胀（append 后与 load 后都调）
+void GradeSystem::trim_logs() {
+    if (logs_.size() <= log_limit()) return;
+    logs_.erase(logs_.begin(),
+                logs_.begin() + static_cast<std::ptrdiff_t>(logs_.size() - log_limit()));
 }
 
 bool GradeSystem::add_student(std::unique_ptr<Student> s) {

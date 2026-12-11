@@ -88,6 +88,10 @@ std::vector<Student*> students_of_class(const std::string& class_id) const;
 const std::vector<std::unique_ptr<Student>>& all_students() const;
 const std::vector<std::string>& subjects() const;
 const std::vector<class_info>& classes() const;
+
+// 审计日志（只读，管理员端展示用）
+const std::vector<log_entry>& logs() const;
+std::vector<log_entry> recent_logs(std::size_t n = 0) const;   // 最新在前，0 = 全部
 ```
 
 ### 写入（内部自动 `save()`，含 0~100 校验）
@@ -181,6 +185,8 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
 - 主存储：`data/` 下 JSON，程序启动 `load()` 读入，写操作后立即 `save()`。
 - 文件：`students.json` `teachers.json` `admins.json` `classes.json` `subjects.json` `logs.json`。
 - 索引：`unordered_map<string, size_t>`，**内存派生数据，不落盘**，启动时 `rebuild_index()`。
+- 日志：`logs.json` 由 `append_log()` 追加，**只保留最近 2000 条**（`log_limit()`），
+  防止文件无限增长；管理员端用 `logs()` / `recent_logs(n)` 只读展示，别自己写 `logs.json`。
 - 密码：**加盐 + 迭代 FNV-1a**，不存明文。存储格式
   `fnv1a$<迭代次数>$<salt:16 位十六进制>$<digest:16 位十六进制>`，
   迭代 10000 次，比对用常量时间。迭代次数随密文存，方便以后调高不破坏旧数据。

@@ -179,6 +179,7 @@ bool GradeSystem::load(const std::string& dir) {
         poison_load(dir + "/logs.json", "日志文件解析失败");
         ok = false;
     }
+    trim_logs();                           // 手工塞进来的超大日志也按上限收敛
 
     rebuild_index();
     return ok;                             // 任一文件损坏都返回 false
