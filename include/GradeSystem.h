@@ -52,6 +52,8 @@ public:
                          const std::string& oldpwd, const std::string& newpwd);
     bool reset_password(Role r, const std::string& id, const std::string& newpwd);
     bool set_disabled(Role r, const std::string& id, bool disabled);
+    // 审计日志：append_log 只改内存，不自己落盘。
+    // 管理员端建议先 append_log(...) 再调用写方法，日志会随那次 save() 一起落盘
     void append_log(const std::string& user_id, const std::string& role,
                     const std::string& action, const std::string& detail);
 
@@ -104,6 +106,19 @@ public:
     bool add_teacher(std::unique_ptr<Teacher> t);
     bool add_admin(std::unique_ptr<Admin> a);
     bool remove_student(const std::string& id);
+
+    // ---- 账号资料维护（C 的管理员端使用）----
+    // 资料更新是"整表覆盖"：传空串即清空该字段，UI 自己保证必填项非空
+    bool update_student_profile(const std::string& id, const std::string& name,
+                                const std::string& gender, const std::string& grade,
+                                const std::string& phone);
+    bool update_teacher_profile(const std::string& id, const std::string& name);
+    bool set_teacher_subjects(const std::string& id,
+                              const std::vector<std::string>& subjects); // 去空白/去重/丢空项
+    // 删除教师会把他名下班主任引用一并清空；删除管理员至少要留一个
+    bool remove_teacher(const std::string& id);
+    bool remove_admin(const std::string& id);
+
     bool set_score(const std::string& stu_id, const std::string& exam_name,
                    const std::string& subject, double score);   // 0~100 校验
 

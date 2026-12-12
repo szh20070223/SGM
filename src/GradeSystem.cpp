@@ -546,3 +546,90 @@ bool GradeSystem::import_scores_batch(const std::vector<score_row>& batch,
     return true;
 }
 
+// ============================================================
+//  账号资料维护（A 提供，C 的管理员端用）
+//
+//  说明：这里不写审计日志 —— 管理员端的动作应由调用方在操作前调 append_log()，
+//  日志会随这里内部的 save() 一起落盘（见 GradeSystem.h 的注释）。
+// ============================================================
+bool GradeSystem::update_student_profile(const std::string& id, const std::string& name,
+                                         const std::string& gender, const std::string& grade,
+                                         const std::string& phone) {
+    Student* s = find_student(trim_copy(id));
+    if (!s) return false;
+
+    s->acc.name = trim_copy(name);          // 整表覆盖：传空串即清空该字段
+    s->gender   = trim_copy(gender);
+    s->grade    = trim_copy(grade);
+    s->phone    = trim_copy(phone);
+    save();
+    return true;
+}
+
+bool GradeSystem::update_teacher_profile(const std::string& id, const std::string& name) {
+    Teacher* t = find_teacher(trim_copy(id));
+    if (!t) return false;
+
+    t->acc.name = trim_copy(name);
+    save();
+    return true;
+}
+
+bool GradeSystem::set_teacher_subjects(const std::string& id,
+                                       const std::vector<std::string>& subjects) {
+    Teacher* t = find_teacher(trim_copy(id));
+    if (!t) return false;
+
+    std::vector<std::string> cleaned;
+    for (const auto& raw : subjects) {
+        const std::string subject = trim_copy(raw);
+        if (subject.empty()) continue;      // 空项直接丢掉
+        if (std::find(cleaned.begin(), cleaned.end(), subject) == cleaned.end())
+            cleaned.push_back(subject);     // 去重，保留首次出现的顺序
+    }
+    t->subjects = std::move(cleaned);
+    save();
+    return true;
+}
+
+bool GradeSystem::remove_teacher(const std::string& id) {
+    const std::string tid = trim_copy(id);
+    auto it = teacher_index_.find(tid);
+    if (it == teacher_index_.end()) return false;
+
+    // 末尾交换法，O(1) 删除（与 remove_student 一致）
+    const std::size_t idx = it->second;
+    const std::size_t last = teachers_.size() - 1;
+    if (idx != last) {
+        std::swap(teachers_[idx], teachers_[last]);
+        teacher_index_[teachers_[idx]->acc.id] = idx;
+    }
+    teachers_.pop_back();
+    teacher_index_.erase(tid);
+
+    // 级联：他当班主任的班级要清掉 head_teacher_id，否则班级指向不存在的教师
+    for (auto& c : classes_)
+        if (c.head_teacher_id == tid) c.head_teacher_id.clear();
+
+    save();
+    return true;
+}
+
+bool GradeSystem::remove_admin(const std::string& id) {
+    const std::string aid = trim_copy(id);
+    auto it = admin_index_.find(aid);
+    if (it == admin_index_.end()) return false;
+    if (admins_.size() <= 1) return false;  // 至少保留一个管理员，否则没人能管理系统
+
+    const std::size_t idx = it->second;
+    const std::size_t last = admins_.size() - 1;
+    if (idx != last) {
+        std::swap(admins_[idx], admins_[last]);
+        admin_index_[admins_[idx]->acc.id] = idx;
+    }
+    admins_.pop_back();
+    admin_index_.erase(aid);
+    save();
+    return true;
+}
+

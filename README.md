@@ -100,8 +100,20 @@ std::vector<log_entry> recent_logs(std::size_t n = 0) const;   // 最新在前�
 bool set_score(stu_id, exam_name, subject, score);
 bool add_student(std::unique_ptr<Student> s);
 bool add_teacher(std::unique_ptr<Teacher> t);
+bool add_admin(std::unique_ptr<Admin> a);
 bool remove_student(const std::string& id);
+
+// 账号资料维护（管理员端）
+bool remove_teacher(const std::string& id);        // 级联清掉班主任引用
+bool remove_admin(const std::string& id);          // 至少要保留一个管理员
+bool update_student_profile(id, name, gender, grade, phone);   // 整表覆盖，空串=清空
+bool update_teacher_profile(const std::string& id, const std::string& name);
+bool set_teacher_subjects(const std::string& id,
+                          const std::vector<std::string>& subjects);  // 去空白/去重/丢空项
 ```
+
+审计日志的落盘时机：`append_log()` 只改内存。管理员端想留痕，**先 `append_log(...)`
+再调用写方法**，日志会随那次写操作内部的 `save()` 一起落盘。
 
 ### 批量导入（A 提供，C 的导入导出直接用）
 
