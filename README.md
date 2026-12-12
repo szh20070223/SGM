@@ -1,5 +1,3 @@
-#用于学生管理系统的构建
-用扁平化处理信息体系，删除了之前的多级复杂的直观信息架构
 # 学生成绩管理系统（C++ 课程实践）
 
 基于控制台的学生成绩管理系统，支持学生、教师、超级管理员三类角色。
@@ -11,17 +9,41 @@
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
-| Phase 1 | 核心骨架（数据模型 / User 体系 / JSON 持久化 / 登录 / 索引 / 批量导入接口） 
-| Phase 2 | 学生端、教师端业务菜单
-| Phase 3 | 管理员端、扩展功能（TXT 导入导出、可视化） 
-| Phase 4 | 联调、测试、报告
+| Phase 1 | 核心骨架：数据模型 / User 体系 / JSON 持久化 / 登录 / 索引 | ✅ 完成 |
+| Phase 2 | 学生端、教师端业务菜单（含排名 1,1,3、成绩统计） | ✅ 完成（PR #2 已合并） |
+| Phase 3 | 管理员端菜单、TXT 导入导出 | 🟡 未开始（**当前唯一空白**，见 §十） |
+| Phase 4 | 联调、测试、报告、答辩 | 🟡 进行中 |
 
-> **本提交仅包含 core 模块（Phase 1）**。程序可编译运行、可登录、可读写数据；
-> 三个角色的业务菜单为占位实现（登录后提示"待实现"），不影响 Phase 1 验收。
+当前可运行状态：编译通过，三类角色都能登录；学生端 / 教师端功能完整；
+**管理员登录后仍是占位提示**（C 尚未开始）；数据层（CRUD、班级、科目、
+批量导入、密码哈希、审计日志、写盘安全）已全部就绪。
+
+- core 接口已冻结（只加不改），新增接口都会同步写到本文件 §五。
+- 回归测试目前只在开发机临时目录跑（220 项断言），仓库里的 `tests/` 待建。
 
 ---
 
 ## 二、构建与运行
+
+环境要求：CMake ≥ 3.16、支持 C++17 的编译器（实测 MinGW-w64 g++ 15.2；
+MSVC 2019+ 也可）。无需联网，JSON 库已在 `third_party/` 里。
+
+```bash
+# 1. 配置（生成器可换成 Ninja / "Visual Studio 17 2022"）
+cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug
+
+# 2. 编译
+cmake --build build -j 8
+
+# 3. 运行（在项目根目录运行，data/ 会建在当前目录）
+./build/spring3.exe
+```
+
+- 启动后按提示输入 `a`（学生）/ `b`（教师）/ `c`（管理员）选择角色，`q` 退出。
+- 数据目录固定为**当前工作目录**下的 `data/`；删掉它等于重置系统。
+- 首次运行自动创建管理员 `admin / admin123`，登录后请尽快改密码。
+- `data/` 里的 JSON 若损坏，程序会直接中止并把它备份成 `*.bak`，
+  不会覆盖原始数据（详见 §六）。
 
 ## 三、默认账号
 
@@ -43,25 +65,30 @@
 ```
 project/
 ├── CMakeLists.txt
-├── third_party/json.hpp    # 第三方持久库
+├── third_party/json.hpp    # 第三方 JSON 库（无需联网）
 ├── include/
-│   ├── model.h              # [A] 数据模型 + User 继承体系（冻结）
+│   ├── model.h              # [A] 数据模型 + User 继承体系
 │   ├── GradeSystem.h        # [A] 核心类接口（冻结，只加不改）
-│   ├── menus.h              # 三人约定：菜单函数签名
-│   └── utils.h              # [A] 时间等工具
+│   ├── menu.h               # [B] Menu 抽象基类（多态考点）
+│   ├── menus.h              # 三人约定：三个菜单入口签名
+│   └── utils.h              # [A] 时间工具
 ├── src/
-│   ├── GradeSystem.cpp      # [A] 登录 / 索引 / CRUD
-│   ├── persistence.cpp      # [A] JSON load / save
-│   ├── user.cpp             # [A] 用户相关实现（原 global_information.cpp）
-│   ├── utils.cpp            # [A]
-│   ├── menus_stub.cpp       # [B/C] 替换为自己的菜单实现
-│   └── main.cpp             # [A] 登录循环 + 角色分发
-└── data/                    # 运行时自动生成（JSON）
+│   ├── GradeSystem.cpp      # [A] 登录 / 索引 / CRUD / 班级科目 / 批量导入
+│   ├── persistence.cpp      # [A] JSON load / save（原子写 + 坏文件保护）
+│   ├── user.cpp             # [A] 密码哈希与账号
+│   ├── utils.cpp            # [A] 时间格式化
+│   ├── main.cpp             # [A] 登录循环 + 角色分发
+│   ├── business/            # [B] 学生端 / 教师端菜单、排名、统计、控制台工具
+│   ├── extra/               # [C] 管理员端菜单、导入导出（待建）
+│   └── menus_stub.cpp       # [C] 目前只剩 run_admin_menu 占位，C 完成后删除
+└── data/                    # 运行时自动生成（JSON，已在 .gitignore）
 ```
 
 | 成员 | 负责模块 | 文件边界 |
 |---|---|---|
-| A（本人） | core：模型 / 持久化 / 账号 / 索引 / 校验 | `include/model.h` `GradeSystem.h` `src/GradeSystem.cpp` `persistence.cpp` `user.cpp` `utils.cpp` `main.cpp` |
+| A（本人） | core：模型 / 持久化 / 账号 / 索引 / 校验 / 班级科目 / 导入 / 审计日志 | `include/model.h` `GradeSystem.h` `src/GradeSystem.cpp` `persistence.cpp` `user.cpp` `utils.cpp` `main.cpp` |
+| B | 学生端、教师端菜单；排名与统计算法 | `src/business/*` `include/menu.h` |
+| C | 管理员端菜单；TXT/CSV 导入导出 | `src/extra/*`（待建）、`CMakeLists.txt` 的源文件列表 |
 
 ---
 
@@ -251,6 +278,71 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
   且保持定义在 `namespace sms` 中（否则 ADL 找不到）。
 
 ---
+
+## 十、剩余任务与分工
+
+> 现状：core（A）功能已清零，学生端 / 教师端（B）已完成并合并。
+> 剩下的只有 **C 的管理员端 + 导入导出**，以及全组的报告 / 演示物。
+
+### 总览
+
+| 任务 | 负责人 | 估时 | 依赖 |
+|---|---|---|---|
+| 管理员端菜单 `src/extra/admin_menu.cpp` | C | 1.5~2 天 | 无，core 接口已就绪 |
+| TXT/CSV 导入导出 `src/extra/import_export.cpp` | C | 1~2 天 | 同上 |
+| 清理 `business/biz_common.h` 过时注释 | B | 0.2 天 | 无 |
+| 演示种子数据（3 班 × 30 人 + 两次考试） | B | 0.5 天 | 用导入接口灌 |
+| 课程设计报告 | 全员分摊 | 1~2 天 | 各模块完成后写 |
+| 答辩 PPT | 任一人 | 0.5~1 天 | 报告完成 |
+| 联调支持 / 架构章节 / UI 接入说明 | A | 0.5 天 | 随时 |
+
+### C：管理员端菜单逐项对照
+
+新建 `src/extra/admin_menu.cpp` 实现 `run_admin_menu(GradeSystem&, Admin&)`，
+并把 `src/menus_stub.cpp` 从 `CMakeLists.txt` 的源文件列表里删掉
+（否则 `run_admin_menu` 重复定义，链接报 `multiple definition`）。
+
+| 菜单项 | 调用的接口 | 验收点 |
+|---|---|---|
+| 学生账号：列出 / 新建 / 删除 | `all_students()` `add_student` `remove_student` | 重复学号被拒绝 |
+| 学生资料：姓名 / 性别 / 年级 / 电话 | `update_student_profile` | 传空串能清空字段 |
+| 学生分班 | `set_student_class` | 分到不存在的班级被拒绝 |
+| 教师账号：列出 / 新建 / 删除 | `all_teachers()` `add_teacher` `remove_teacher` | 删教师后班主任字段自动清空 |
+| 教师资料 / 任教科目 | `update_teacher_profile` `set_teacher_subjects` | 科目自动去重、丢空项 |
+| 重置密码 / 禁用启用 | `reset_password` `set_disabled` | 被禁用的账号登录失败 |
+| 管理员账号 | `add_admin` `remove_admin` | 删最后一个管理员被拒绝 |
+| 班级：建 / 改 / 删 | `add_class` `update_class` `remove_class` | 班里有学生时删不掉 |
+| 班主任 / 教师任教班级 | `assign_head_teacher` `add_teacher_class` `remove_teacher_class` | 班主任必须是已存在的教师 |
+| 科目：建 / 删 / 改名 | `add_subject` `remove_subject(force)` `rename_subject` | 有成绩引用的科目默认删不掉 |
+| 审计日志 | `logs()` / `recent_logs(n)` | 最新在前；最多保留 2000 条 |
+
+留痕：每个写操作**先** `sys.append_log(adm.acc.id, "管理员", "动作", "细节")`、
+**再**调写方法，日志会随那次操作内部的 `save()` 一起落盘。
+
+### C：导入导出
+
+| 功能 | 做法 | 验收点 |
+|---|---|---|
+| 导入学生 | 解析 TXT/CSV → `std::vector<Student>` → `import_students_batch` | 坏行报下标 + 原因，`skip_bad` 可跳过 |
+| 导入成绩 | 解析 → `std::vector<score_row>` → `import_scores_batch` | 同上 |
+| 导出成绩单 | 遍历学生 / 班级，写 TXT 或 CSV | 中文不乱码，未考科目留空 |
+| 导出统计 | 复用 `StatsManager` 的结果写文件 | 与教师端屏幕上的数字一致 |
+
+导入顺序必须是 **班级 → 学生 → 成绩**：学生行里的 `class_id` 必须已存在于
+`classes.json`，否则该行会失败（可 `skip_bad` 跳过）。
+
+### B：收尾
+
+- `src/business/biz_common.h` 开头"A 还没有班级 / 科目接口"的注释已过时，可删；
+  `class_ids_of()` 的兜底逻辑可换成直接读 `sys.classes()`。
+- （可选）教师端"批量录入"可以攒一批后调 `import_scores_batch`，只落盘一次。
+
+### 全员
+
+- **课程设计报告**：A 写架构 / 类图 / 接口契约 / 持久化与安全；B 写排名与统计算法；
+  C 写管理员端与导入导出；最后统一核对截图与数据。
+- **演示种子数据**：3 个班各 30 人、两次考试、几组同分（演示 1,1,3 并列规则）。
+- **答辩 PPT**：演示动线 + 架构图 + 亮点（写盘安全、密码哈希、批量导入回滚）。
 
 
 
