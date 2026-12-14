@@ -1,5 +1,6 @@
 #include "ui.h"
 
+#include <cctype>
 #include <cstdio>
 #include <iostream>
 #include <sstream>
@@ -15,6 +16,15 @@ bool ask_line(const std::string& prompt, std::string& out) {
     std::cout << prompt;
     if (!read_line(out)) return false;
     return !out.empty();
+}
+
+bool ask_line_default(const std::string& prompt, const std::string& def,
+                      std::string& out) {
+    std::cout << prompt << " [" << def << "]: ";
+    std::string line;
+    if (!read_line(line)) return false;
+    out = line.empty() ? def : line;
+    return true;
 }
 
 bool ask_int(const std::string& prompt, int& out) {
@@ -69,6 +79,19 @@ void pause() {
     std::string dummy;
     if (!read_line(dummy)) return;
     std::cout << '\n';
+}
+
+bool ask_yes_no(const std::string& prompt, bool default_yes) {
+    std::cout << prompt << (default_yes ? " (Y/n): " : " (y/N): ");
+    while (true) {
+        std::string line;
+        if (!read_line(line)) return false;
+        if (line.empty()) return default_yes;
+        const char c = static_cast<char>(std::tolower(static_cast<unsigned char>(line[0])));
+        if (c == 'y') return true;
+        if (c == 'n') return false;
+        std::cout << "  ! 请输入 y 或 n。\n";
+    }
 }
 
 std::size_t disp_width(const std::string& s) {

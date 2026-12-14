@@ -21,6 +21,7 @@ struct SubjectStats {
     double max_score   = 0.0;
     double min_score   = 0.0;
     int    pass_count  = 0;   // >= 及格线的人数
+    int    fail_count  = 0;   // <  及格线的人数
     double pass_rate   = 0.0; // 0.0 ~ 1.0
 };
 
@@ -41,5 +42,16 @@ public:
     StatsReport compute(const std::vector<Student*>& students,
                         const std::string& exam_name) const;
 };
+
+// ---------- 绩点 ----------
+// 规则（4.0 制阶梯式，全组若要用别的算法只改 grade_point 这一处）：
+//   90~100 → 4.0    80~89 → 3.0    70~79 → 2.0    60~69 → 1.0    <60 → 0
+double grade_point(double score);
+
+// 某次考试的平均绩点（各科绩点的算术平均）；没参加返回 0
+double gpa_for_exam(const Student& s, const std::string& exam_name);
+
+// 所有已录考试、所有科目的总平均绩点
+double gpa_overall(const Student& s);
 
 #endif // STATS_H

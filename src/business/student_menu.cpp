@@ -10,10 +10,12 @@
 
 #include "GradeSystem.h"
 #include "biz_common.h"
+#include "export.h"
 #include "menu.h"
 #include "menus.h"
 #include "model.h"
 #include "ranking.h"
+#include "stats.h"
 #include "ui.h"
 
 namespace {
@@ -27,8 +29,10 @@ public:
 
 private:
     void show_info();
+    void show_login_history();
     void show_scores();
     void show_ranking();
+    void export_scores();
     void change_password();
 
     // 同班同学（自己也在里面）；没有班级信息时退回全校
@@ -51,18 +55,22 @@ void StudentMenu::show() {
                   << "（" << stu_.acc.id << "）\n";
         hr();
         std::cout << "  1. 查看个人信息\n"
-                     "  2. 查看成绩\n"
-                     "  3. 查看排名\n"
-                     "  4. 修改密码\n"
+                     "  2. 查看登录记录\n"
+                     "  3. 查看成绩（单科 / 总分 / 平均分 / 绩点）\n"
+                     "  4. 查看排名（总分 / 平均分 / 单科）\n"
+                     "  5. 导出个人成绩报表\n"
+                     "  6. 修改密码\n"
                      "  0. 退出登录\n";
         int choice = 0;
         if (!ask_int("请选择: ", choice)) return;
 
         switch (choice) {
             case 1: show_info();         break;
-            case 2: show_scores();       break;
-            case 3: show_ranking();      break;
-            case 4: change_password();   break;
+            case 2: show_login_history(); break;
+            case 3: show_scores();       break;
+            case 4: show_ranking();      break;
+            case 5: export_scores();     break;
+            case 6: change_password();   break;
             case 0: return;
             default: std::cout << "  ! 没有这个选项。\n"; break;
         }
@@ -77,11 +85,24 @@ void StudentMenu::show_info() {
               << "  班级     : " << (stu_.class_id.empty() ? "（未分班）"
                                                           : class_label(sys_, stu_.class_id)) << '\n'
               << "  年级     : " << (stu_.grade.empty() ? "（未填）" : stu_.grade) << '\n'
-              << "  联系电话 : " << (stu_.phone.empty() ? "（未填）" : stu_.phone) << '\n';
-    if (!stu_.acc.login_history.empty())
-        std::cout << "  最近登录 : " << stu_.acc.login_history.back() << '\n';
-    if (stu_.acc.disabled)
-        std::cout << "  状态     : 已禁用\n";
+              << "  联系电话 : " << (stu_.phone.empty() ? "（未填）" : stu_.phone) << '\n'
+              << "  状态     : " << (stu_.acc.disabled ? "已禁用" : "正常") << '\n';
+    hr();
+    pause();
+}
+
+void StudentMenu::show_login_history() {
+    hr();
+    std::cout << "【登录记录】共 " << stu_.acc.login_history.size() << " 条\n";
+    hr();
+    if (stu_.acc.login_history.empty()) {
+        std::cout << "（暂无记录）\n";
+    } else {
+        // 最新的在最上面
+        for (auto it = stu_.acc.login_history.rbegin();
+             it != stu_.acc.login_history.rend(); ++it)
+            std::cout << "  " << *it << '\n';
+    }
     hr();
     pause();
 }
@@ -101,7 +122,8 @@ void StudentMenu::show_scores() {
         std::cout << "【" << exam.exam_name << "】"
                   << (exam.date.empty() ? "" : "  考试日期: " + exam.date) << '\n';
         hr();
-        std::cout << pad_right("科目", kSubjW) << pad_left("分数", kScoreW) << '\n';
+        std::cout << pad_right("科目", kSubjW) << pad_left("分数", kScoreW)
+                  << pad_left("绩点", kScoreW) << '\n';
 
         if (exam.grades.empty()) {
             std::cout << "（这次考试没有登记科目成绩）\n";
@@ -109,10 +131,17 @@ void StudentMenu::show_scores() {
         }
         for (const auto& g : exam.grades)
             std::cout << pad_right(g.subject, kSubjW)
-                      << pad_left(fmt1(g.score), kScoreW) << '\n';
+                      << pad_left(fmt1(g.score), kScoreW)
+                      << pad_left(fmt1(grade_point(g.score)), kScoreW) << '\n';
         std::cout << pad_right("总分", kSubjW)
                   << pad_left(fmt1(total_score(stu_, exam.exam_name)), kScoreW) << '\n';
+        std::cout << pad_right("平均分", kSubjW)
+                  << pad_left(fmt1(average_score(stu_, exam.exam_name)), kScoreW) << '\n';
+        std::cout << pad_right("本场绩点", kSubjW)
+                  << pad_left(fmt1(gpa_for_exam(stu_, exam.exam_name)), kScoreW) << '\n';
     }
+    hr();
+    std::cout << "总平均绩点（4.0制）: " << fmt1(gpa_overall(stu_)) << '\n';
     hr();
     pause();
 }
@@ -134,15 +163,20 @@ void StudentMenu::show_ranking() {
     }
 
     RankManager ranker;
-    const std::vector<RankEntry> ranks = ranker.rank_total(peers, exam, true);
 
+    // 1) 总分排名
+    const std::vector<RankEntry> total_ranks = ranker.rank_total(peers, exam, true);
     hr();
-    std::cout << "【" << exam << " · 班级总分排名】共 "
-              << peers.size() << " 人\n";
+    std::cout << "【" << exam << " · 班级总分排名】共 " << peers.size() << " 人\n";
     hr();
-    print_rank_table(ranks, &stu_);
+    print_rank_table(total_ranks, &stu_, "总分");
 
-    // 单科名次：只报自己的位置，避免刷屏
+    // 2) 平均分排名
+    const std::vector<RankEntry> avg_ranks = ranker.rank_average(peers, exam, true);
+    std::cout << "\n【" << exam << " · 班级平均分排名】共 " << peers.size() << " 人\n";
+    print_rank_table(avg_ranks, &stu_, "平均分");
+
+    // 3) 单科名次：只报自己的位置，避免刷屏
     const std::vector<std::string> subs = subjects_in_exam(peers, exam);
     if (!subs.empty()) {
         std::cout << '\n' << pad_right("科目", 12) << pad_left("名次", 6)
@@ -160,6 +194,54 @@ void StudentMenu::show_ranking() {
     }
     hr();
     std::cout << "（* 表示与上一名同分，名次按 1,1,3 规则跳号）\n";
+    pause();
+}
+
+void StudentMenu::export_scores() {
+    if (stu_.grades.empty()) {
+        std::cout << "\n还没有成绩记录，没有可导出的内容。\n";
+        pause();
+        return;
+    }
+
+    std::string exam_filter;
+    std::string subject_filter;
+
+    std::cout << "\n导出范围：\n"
+                 "  1. 全部成绩\n"
+                 "  2. 指定考试\n"
+                 "  3. 指定科目\n"
+                 "  0. 返回\n";
+    int choice = 0;
+    if (!ask_int("请选择: ", choice)) return;
+    if (choice == 0) return;
+
+    if (choice == 2) {
+        const std::vector<std::string> exams = collect_exam_names({&stu_});
+        const int k = choose_from("选择考试：", exams);
+        if (k == 0) return;
+        exam_filter = exams[static_cast<std::size_t>(k) - 1];
+    } else if (choice == 3) {
+        std::vector<std::string> subs;
+        for (const auto& e : stu_.grades)
+            for (const auto& g : e.grades) {
+                bool exists = false;
+                for (const auto& s : subs) if (s == g.subject) { exists = true; break; }
+                if (!exists) subs.push_back(g.subject);
+            }
+        const int k = choose_from("选择科目：", subs);
+        if (k == 0) return;
+        subject_filter = subs[static_cast<std::size_t>(k) - 1];
+    } else if (choice != 1) {
+        std::cout << "  ! 没有这个选项。\n";
+        return;
+    }
+
+    std::string path;
+    if (export_student_report(stu_, exam_filter, subject_filter, path))
+        std::cout << "\n导出成功: " << path << '\n';
+    else
+        std::cout << "\n导出失败：没有可写的数据，或文件无法创建。\n";
     pause();
 }
 

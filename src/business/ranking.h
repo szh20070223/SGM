@@ -42,6 +42,9 @@ double subject_score(const Student& s, const std::string& exam_name,
 // 某次考试的总分（各科求和）；没参加返回 0
 double total_score(const Student& s, const std::string& exam_name);
 
+// 某次考试的平均分（总分 / 科目数）；没参加返回 0
+double average_score(const Student& s, const std::string& exam_name);
+
 // 收集这批学生出现过的所有考试名（去重，按首次出现顺序）
 std::vector<std::string> collect_exam_names(const std::vector<Student*>& students);
 
@@ -57,6 +60,11 @@ public:
     std::vector<RankEntry> rank_subject(const std::vector<Student*>& students,
                                         const std::string& exam_name,
                                         const std::string& subject,
+                                        bool descend = true) const;
+
+    // 平均分排名：平均分 = 总分 / 该次考试科目数
+    std::vector<RankEntry> rank_average(const std::vector<Student*>& students,
+                                        const std::string& exam_name,
                                         bool descend = true) const;
 
 private:

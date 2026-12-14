@@ -20,6 +20,7 @@ SubjectStats summarize(const std::string& subject, const std::vector<double>& sc
         st.min_score = std::min(st.min_score, s);
         if (s >= StatsManager::pass_line()) ++st.pass_count;
     }
+    st.fail_count = st.count - st.pass_count;
     st.mean      = sum / static_cast<double>(scores.size());
     st.pass_rate = static_cast<double>(st.pass_count) / static_cast<double>(scores.size());
     return st;
@@ -81,4 +82,34 @@ StatsReport StatsManager::compute(const std::vector<Student*>& students,
         report.total_mean = sum / static_cast<double>(totals.size());
     }
     return report;
+}
+
+double grade_point(double score) {
+    if (score >= 90.0) return 4.0;
+    if (score >= 80.0) return 3.0;
+    if (score >= 70.0) return 2.0;
+    if (score >= 60.0) return 1.0;
+    return 0.0;
+}
+
+double gpa_for_exam(const Student& s, const std::string& exam_name) {
+    for (const auto& e : s.grades) {
+        if (e.exam_name != exam_name) continue;
+        if (e.grades.empty()) return 0.0;
+        double sum = 0.0;
+        for (const auto& g : e.grades) sum += grade_point(g.score);
+        return sum / static_cast<double>(e.grades.size());
+    }
+    return 0.0;
+}
+
+double gpa_overall(const Student& s) {
+    double sum = 0.0;
+    int n = 0;
+    for (const auto& e : s.grades)
+        for (const auto& g : e.grades) {
+            sum += grade_point(g.score);
+            ++n;
+        }
+    return n == 0 ? 0.0 : sum / static_cast<double>(n);
 }

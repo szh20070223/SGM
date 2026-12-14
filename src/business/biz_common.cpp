@@ -16,10 +16,10 @@ void push_unique(std::vector<std::string>& v, const std::string& s) {
 
 std::vector<std::string> class_ids_of(const GradeSystem& sys) {
     std::vector<std::string> out;
+    // 先取正式登记过的班级，再把学生身上出现的 class_id 补进来兜底
+    for (const auto& c : sys.classes()) push_unique(out, c.class_id);
     for (const auto& p : sys.all_students())
         if (p) push_unique(out, p->class_id);
-    // 也把 classes() 里登记过的算进来（即使还没有学生）
-    for (const auto& c : sys.classes()) push_unique(out, c.class_id);
     return out;
 }
 
@@ -66,22 +66,28 @@ std::vector<std::string> merge_subjects(const std::vector<std::string>& sys_subj
     return out;
 }
 
-void print_rank_table(const std::vector<RankEntry>& ranks, const Student* highlight) {
-    std::cout << "    " << pad_left("名次", 5) << "  "
-              << pad_right("学号", 13)
-              << pad_right("姓名", 11)
-              << pad_left("总分", 8) << '\n';
+void print_rank_table(std::ostream& os, const std::vector<RankEntry>& ranks,
+                      const Student* highlight, const std::string& score_label) {
+    os << "    " << pad_left("名次", 5) << "  "
+       << pad_right("学号", 13)
+       << pad_right("姓名", 11)
+       << pad_left(score_label, 8) << '\n';
 
     for (const auto& r : ranks) {
         const bool me = (highlight != nullptr && r.stu == highlight);
         std::string rank_text = std::to_string(r.rank);
         if (r.tied) rank_text += "*";          // * 表示与上一名同分
 
-        std::cout << (me ? ">>" : "  ") << "  "
-                  << pad_left(rank_text, 5) << "  "
-                  << pad_right(r.stu->acc.id, 13)
-                  << pad_right(r.stu->acc.name, 11)
-                  << pad_left(fmt1(r.score), 8)
-                  << (me ? "  ← 我" : "") << '\n';
+        os << (me ? ">>" : "  ") << "  "
+           << pad_left(rank_text, 5) << "  "
+           << pad_right(r.stu->acc.id, 13)
+           << pad_right(r.stu->acc.name, 11)
+           << pad_left(fmt1(r.score), 8)
+           << (me ? "  ← 我" : "") << '\n';
     }
+}
+
+void print_rank_table(const std::vector<RankEntry>& ranks, const Student* highlight,
+                      const std::string& score_label) {
+    print_rank_table(std::cout, ranks, highlight, score_label);
 }

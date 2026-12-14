@@ -27,6 +27,7 @@ add_library(t STATIC
     src/business/biz_common.cpp
     src/business/student_menu.cpp
     src/business/teacher_menu.cpp
+    src/business/export.cpp
     # ---- 还未实现的菜单入口占位（只剩管理员端，C 负责）----
     src/menus_stub.cpp
 )

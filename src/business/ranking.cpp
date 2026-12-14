@@ -51,6 +51,12 @@ double total_score(const Student& s, const std::string& exam_name) {
     return sum;
 }
 
+double average_score(const Student& s, const std::string& exam_name) {
+    const exam_record* e = find_exam(s, exam_name);
+    if (e == nullptr || e->grades.empty()) return 0.0;
+    return total_score(s, exam_name) / static_cast<double>(e->grades.size());
+}
+
 std::vector<std::string> collect_exam_names(const std::vector<Student*>& students) {
     std::vector<std::string> out;
     for (const Student* s : students) {
@@ -109,6 +115,18 @@ std::vector<RankEntry> RankManager::rank_subject(const std::vector<Student*>& st
         const double score = subject_score(*s, exam_name, subject, &found);
         if (!found) continue;
         list.push_back({s, score, 0, false});
+    }
+    return assign_ranks(std::move(list), descend);
+}
+
+std::vector<RankEntry> RankManager::rank_average(const std::vector<Student*>& students,
+                                                 const std::string& exam_name,
+                                                 bool descend) const {
+    std::vector<RankEntry> list;
+    list.reserve(students.size());
+    for (const Student* s : students) {
+        if (s == nullptr || !has_exam(*s, exam_name)) continue;
+        list.push_back({s, average_score(*s, exam_name), 0, false});
     }
     return assign_ranks(std::move(list), descend);
 }

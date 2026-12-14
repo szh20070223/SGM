@@ -17,6 +17,10 @@ bool read_line(std::string& out);
 // 带提示读一行；空输入返回 false
 bool ask_line(const std::string& prompt, std::string& out);
 
+// 带默认值读一行：显示 [默认值]，直接回车保留默认值；EOF 返回 false
+bool ask_line_default(const std::string& prompt, const std::string& def,
+                      std::string& out);
+
 // 带提示读整数 / 浮点；解析失败会重问，EOF 返回 false
 bool ask_int(const std::string& prompt, int& out);
 bool ask_double(const std::string& prompt, double& out);
@@ -26,6 +30,9 @@ int choose_from(const std::string& title, const std::vector<std::string>& option
 
 // 等用户按回车
 void pause();
+
+// 是/否确认；直接回车取 default_yes；EOF 返回 false
+bool ask_yes_no(const std::string& prompt, bool default_yes = true);
 
 // 显示宽度（中文算 2 列）
 std::size_t disp_width(const std::string& s);

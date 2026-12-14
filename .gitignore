@@ -75,8 +75,11 @@ Testing/
 *.vcxproj
 *.vcxproj.filters
 
-# VS Code 涓汉閰嶇疆锛堝彲閫夛級
+# VS Code 个人配置（可选）
 .vscode/
 
 # 运行时生成的数据目录（不提交）
 data/
+
+# 导出报表输出目录（不提交）
+exports/
