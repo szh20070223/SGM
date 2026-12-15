@@ -63,6 +63,7 @@ public:
     Admin*   find_admin(const std::string& id);
     const std::vector<std::unique_ptr<Student>>& all_students() const { return students_; }
     const std::vector<std::unique_ptr<Teacher>>& all_teachers() const { return teachers_; }
+    const std::vector<std::unique_ptr<Admin>>& all_admins() const { return admins_; }
     std::vector<Student*> students_of_class(const std::string& class_id) const;
     const std::vector<std::string>& subjects() const { return subjects_; }
     const std::vector<class_info>& classes() const { return classes_; }

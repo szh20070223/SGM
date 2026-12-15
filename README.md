@@ -20,7 +20,7 @@
 
 - core 接口已冻结（只加不改），新增接口都会同步写到本文件 §五。
 - 回归测试目前只在开发机临时目录跑（220 项断言），仓库里的 `tests/` 待建。
-- Qt 界面版骨架已在 `ui/`（默认 `S3_BUILD_UI=OFF` 不参与构建），见 §二。
+- Qt 界面版已在 `ui/`（登录 + 学生 / 教师 / 管理员三端页面，默认 `S3_BUILD_UI=OFF` 不参与构建），见 §二。
 
 ---
 
@@ -48,7 +48,7 @@ cmake --build build -j 8
 
 ### 构建 Qt 界面版（可选，默认不编）
 
-`S3_BUILD_UI=ON` 会额外生成 `spring3_ui.exe`（登录窗口 + 主窗口占位页），
+`S3_BUILD_UI=ON` 会额外生成 `spring3_ui.exe`（登录窗口 + 三端完整页面），
 控制台版 `spring3.exe` 照常编。**必须用 Qt 自带的 MinGW 13.1.0 编译，
 不能和 `E:\mingw64` 的 g++ 15.2 混用**：Qt 官方 MinGW 包是 MSVCRT 构建，
 而 `E:\mingw64` 那套是 UCRT，运行时跨 CRT 释放内存会随机崩（已实测）。
@@ -66,9 +66,16 @@ set PATH=E:\1\Qt\6.8.3\mingw_64\bin;%PATH%
 build-ui\ui\spring3_ui.exe            # 数据目录默认 ./data，也可传参：spring3_ui.exe 路径\data
 ```
 
-当前界面还只是骨架：`ui/main.cpp`（入口）、`ui/login_dialog.*`（登录）、
-`ui/main_window.*`（登录后的占位主窗口）。三端业务页面后续在 `ui/` 里加，
-全部走 `GradeSystem` 公有接口，不碰 `src/business/` 里的终端菜单。
+当前界面结构：`ui/main.cpp`（入口）、`ui/login_dialog.*`（登录）、
+`ui/main_window.*`（按角色挂标签页）、`ui/tabs.h` + 各 `*_tabs.cpp`（三端页面）、
+`ui/ranking_tab.cpp`（排名页 + 修改密码页）。全部走 `GradeSystem` 公有接口，
+不复用 `src/business/` 里的终端菜单（排名 / 统计 / 报表导出直接调 B 的纯函数）。
+
+| 角色 | 页面（标签页） |
+|---|---|
+| 学生 | 个人信息、我的成绩（含平均分/绩点）、排名（总分/平均分/单科，升降序）、登录记录、导出报表、修改密码 |
+| 教师 | 我的班级与学生、检索/编辑学生、录入成绩、成绩统计（含不及格）、班级排名、导出报表、修改密码 |
+| 管理员 | 账号管理（学生/教师/管理员：新建、编辑、分班、禁用、重置密码、删除、任教科目/班级）、班级管理（新建/编辑/删除）、科目管理（新增/改名/强删）、审计日志、导入导出（占位，等 C 的模块） |
 
 ## 三、默认账号
 
@@ -110,7 +117,13 @@ project/
 │   ├── CMakeLists.txt       # spring3_ui target，链接 t + Qt6::Widgets
 │   ├── main.cpp             # 界面入口（加载数据、循环登录）
 │   ├── login_dialog.*       # 登录窗口
-│   └── main_window.*        # 登录后的占位主窗口
+│   ├── main_window.*        # 按角色挂标签页的主窗口
+│   ├── ui_common.h          # 表格/下拉框/班级列表等界面小工具
+│   ├── tabs.h               # 各标签页类声明
+│   ├── ranking_tab.cpp      # 排名页 + 修改密码页
+│   ├── student_tabs.cpp     # 学生端页面
+│   ├── teacher_tabs.cpp     # 教师端页面
+│   └── admin_tabs.cpp       # 管理员端页面
 └── data/                    # 运行时自动生成（JSON，已在 .gitignore）
 ```
 
@@ -143,6 +156,8 @@ Student* find_student(const std::string& id);
 Teacher* find_teacher(const std::string& id);
 std::vector<Student*> students_of_class(const std::string& class_id) const;
 const std::vector<std::unique_ptr<Student>>& all_students() const;
+const std::vector<std::unique_ptr<Teacher>>& all_teachers() const;
+const std::vector<std::unique_ptr<Admin>>& all_admins() const;
 const std::vector<std::string>& subjects() const;
 const std::vector<class_info>& classes() const;
 
@@ -325,7 +340,7 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
 | 课程设计报告 | 全员分摊 | 1~2 天 | 各模块完成后写 |
 | 答辩 PPT | 任一人 | 0.5~1 天 | 报告完成 |
 | 联调支持 / 架构章节 / UI 接入说明 | A | 0.5 天 | 随时 |
-| Qt 界面页（可选，`ui/`） | A | 待定 | 骨架已建：登录窗口 + 主窗口占位，三端页面待铺 |
+| Qt 界面页（可选，`ui/`） | A | 已完成 | 登录 + 三端页面；管理员"导入导出"页暂为占位，等 C 的模块发布后接入 |
 
 ### C：管理员端菜单逐项对照
 
