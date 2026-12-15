@@ -20,6 +20,7 @@
 
 - core 接口已冻结（只加不改），新增接口都会同步写到本文件 §五。
 - 回归测试目前只在开发机临时目录跑（220 项断言），仓库里的 `tests/` 待建。
+- Qt 界面版骨架已在 `ui/`（默认 `S3_BUILD_UI=OFF` 不参与构建），见 §二。
 
 ---
 
@@ -44,6 +45,30 @@ cmake --build build -j 8
 - 首次运行自动创建管理员 `admin / admin123`，登录后请尽快改密码。
 - `data/` 里的 JSON 若损坏，程序会直接中止并把它备份成 `*.bak`，
   不会覆盖原始数据（详见 §六）。
+
+### 构建 Qt 界面版（可选，默认不编）
+
+`S3_BUILD_UI=ON` 会额外生成 `spring3_ui.exe`（登录窗口 + 主窗口占位页），
+控制台版 `spring3.exe` 照常编。**必须用 Qt 自带的 MinGW 13.1.0 编译，
+不能和 `E:\mingw64` 的 g++ 15.2 混用**：Qt 官方 MinGW 包是 MSVCRT 构建，
+而 `E:\mingw64` 那套是 UCRT，运行时跨 CRT 释放内存会随机崩（已实测）。
+
+```bash
+cmake -S . -B build-ui -G "MinGW Makefiles" -DS3_BUILD_UI=ON ^
+  -DCMAKE_PREFIX_PATH=E:/1/Qt/6.8.3/mingw_64 ^
+  -DCMAKE_CXX_COMPILER=E:/1/Qt/Tools/mingw1310_64/bin/g++.exe ^
+  -DCMAKE_MAKE_PROGRAM=E:/1/Qt/Tools/mingw1310_64/bin/mingw32-make.exe
+
+cmake --build build-ui -j 8
+
+# 运行：把 Qt 的 bin 加进 PATH（或发布时用 windeployqt 拷 DLL）
+set PATH=E:\1\Qt\6.8.3\mingw_64\bin;%PATH%
+build-ui\ui\spring3_ui.exe            # 数据目录默认 ./data，也可传参：spring3_ui.exe 路径\data
+```
+
+当前界面还只是骨架：`ui/main.cpp`（入口）、`ui/login_dialog.*`（登录）、
+`ui/main_window.*`（登录后的占位主窗口）。三端业务页面后续在 `ui/` 里加，
+全部走 `GradeSystem` 公有接口，不碰 `src/business/` 里的终端菜单。
 
 ## 三、默认账号
 
@@ -81,6 +106,11 @@ project/
 │   ├── business/            # [B] 学生端 / 教师端菜单、排名、统计、控制台工具
 │   ├── extra/               # [C] 管理员端菜单、导入导出（待建）
 │   └── menus_stub.cpp       # [C] 目前只剩 run_admin_menu 占位，C 完成后删除
+├── ui/                      # Qt 界面版（默认不编，-DS3_BUILD_UI=ON 才参与）
+│   ├── CMakeLists.txt       # spring3_ui target，链接 t + Qt6::Widgets
+│   ├── main.cpp             # 界面入口（加载数据、循环登录）
+│   ├── login_dialog.*       # 登录窗口
+│   └── main_window.*        # 登录后的占位主窗口
 └── data/                    # 运行时自动生成（JSON，已在 .gitignore）
 ```
 
@@ -295,6 +325,7 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
 | 课程设计报告 | 全员分摊 | 1~2 天 | 各模块完成后写 |
 | 答辩 PPT | 任一人 | 0.5~1 天 | 报告完成 |
 | 联调支持 / 架构章节 / UI 接入说明 | A | 0.5 天 | 随时 |
+| Qt 界面页（可选，`ui/`） | A | 待定 | 骨架已建：登录窗口 + 主窗口占位，三端页面待铺 |
 
 ### C：管理员端菜单逐项对照
 

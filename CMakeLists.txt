@@ -47,3 +47,14 @@ add_executable(spring3
 target_link_libraries(spring3 PRIVATE
     t
 )
+
+# ---- 可选：Qt 界面版（默认关闭，不影响纯控制台构建）----
+# 用法：cmake -S . -B build-ui -G "MinGW Makefiles" -DS3_BUILD_UI=ON
+#       -DCMAKE_PREFIX_PATH=E:/1/Qt/6.8.3/mingw_64
+#       -DCMAKE_CXX_COMPILER=E:/1/Qt/Tools/mingw1310_64/bin/g++.exe
+# 注意：Qt 6.8 官方 MinGW 包是 MSVCRT 构建，必须配 Qt 自带的 MinGW 13.1.0，
+#       不能和 E:\mingw64 的 UCRT g++ 15.2 混用（堆跨 CRT 会随机崩溃）。
+option(S3_BUILD_UI "构建 Qt 界面版 spring3_ui（需要 Qt 6 Widgets）" OFF)
+if(S3_BUILD_UI)
+    add_subdirectory(ui)
+endif()
