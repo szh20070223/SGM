@@ -86,3 +86,6 @@ exports/
 
 # 数据备份输出目录（C 的备份恢复功能，不提交）
 backups/
+
+# CMake 用户级预设（含本机 Qt/编译器路径，不提交）
+CMakeUserPresets.json
