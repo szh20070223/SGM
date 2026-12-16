@@ -37,14 +37,18 @@ bool choose_role(Role& out) {
 
 } // namespace
 
-int main() {
+int main(int argc, char* argv[]) {
     std::cout << std::unitbuf;                    // 每步立即输出，避免管道下不刷新
 
+    // 数据目录：默认当前目录下的 data/，也可用第一个命令行参数指定（与 Qt 版一致）
+    const std::string data_dir = (argc > 1) ? argv[1] : "data";
+
     GradeSystem sys;
-    if (!sys.load("data")) {
-        std::cout << "数据文件损坏或无法读取：为避免覆盖原始数据，程序已中止。\n"
-                  << "损坏文件已备份为 data/*.bak，修复后重新运行；\n"
-                  << "确认要放弃这些数据，删除 data/ 目录即可重新开始。\n";
+    if (!sys.load(data_dir)) {
+        std::cout << "数据文件损坏或无法读取（目录：" << data_dir
+                  << "）：为避免覆盖原始数据，程序已中止。\n"
+                  << "损坏文件已备份为同目录下的 *.bak，修复后重新运行；\n"
+                  << "确认要放弃这些数据，删除该数据目录即可重新开始。\n";
         return 1;
     }
 
