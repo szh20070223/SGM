@@ -52,6 +52,14 @@ public:
                          const std::string& oldpwd, const std::string& newpwd);
     bool reset_password(Role r, const std::string& id, const std::string& newpwd);
     bool set_disabled(Role r, const std::string& id, bool disabled);
+
+    // ---- 连续登录失败锁定（管理员账号安全菜单用）----
+    // 密码错 3 次锁定该账号；锁定期内密码正确也不放行，需管理员 unlock_account
+    static constexpr int max_login_attempts() { return 3; }
+    bool is_locked(Role r, const std::string& id) const;
+    int failed_login_attempts(Role r, const std::string& id) const;
+    bool unlock_account(Role r, const std::string& id);   // 清零失败次数并解锁
+
     // 审计日志：append_log 只改内存，不自己落盘。
     // 管理员端建议先 append_log(...) 再调用写方法，日志会随那次 save() 一起落盘
     void append_log(const std::string& user_id, const std::string& role,
@@ -74,6 +82,8 @@ public:
     const std::vector<log_entry>& logs() const { return logs_; }
     // 最近 n 条，最新的在前；n = 0 表示全部（同样最新在前）
     std::vector<log_entry> recent_logs(std::size_t n = 0) const;
+    // 清空全部日志并立即 save()；不自动追加新日志（调用方自己补审计记录）
+    bool clear_logs();
 
     // ---- 班级 / 科目（A 提供，C 的管理员端使用）----
     // 数据仍落在 classes.json / subjects.json（persistence.cpp 已支持，无需改动）
@@ -135,6 +145,10 @@ public:
     const std::string& data_dir() const { return data_dir_; }
 
 private:
+    // 按角色 + 账号查人（登录、锁定状态查询共用）
+    User* find_user(Role r, const std::string& id);
+    const User* find_user(Role r, const std::string& id) const;
+
     bool load_students(const std::string& f);
     bool load_teachers(const std::string& f);
     bool load_admins(const std::string& f);

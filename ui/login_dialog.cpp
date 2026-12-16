@@ -56,7 +56,15 @@ void LoginDialog::try_login() {
 
     User* u = sys_.login(role, id, pwd);
     if (u == nullptr) {
-        message_->setText(QStringLiteral("登录失败：账号或密码错误，或账号已被禁用。"));
+        if (sys_.is_locked(role, id)) {
+            message_->setText(QStringLiteral("登录失败：账号已被锁定（连续密码错误），请联系管理员解锁。"));
+        } else if (sys_.failed_login_attempts(role, id) > 0) {
+            message_->setText(QStringLiteral("登录失败：账号或密码错误（已连续失败 %1 次，上限 %2 次）。")
+                                  .arg(sys_.failed_login_attempts(role, id))
+                                  .arg(GradeSystem::max_login_attempts()));
+        } else {
+            message_->setText(QStringLiteral("登录失败：账号或密码错误，或账号已被禁用。"));
+        }
         return;
     }
     user_ = u;

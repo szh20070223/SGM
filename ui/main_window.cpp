@@ -54,8 +54,8 @@ MainWindow::MainWindow(GradeSystem& sys, User& user, QWidget* parent)
             tabs->addTab(new AdminAccountsTab(sys_, adm->acc.id), QStringLiteral("账号管理"));
             tabs->addTab(new AdminClassTab(sys_, adm->acc.id), QStringLiteral("班级管理"));
             tabs->addTab(new AdminSubjectTab(sys_, adm->acc.id), QStringLiteral("科目管理"));
-            tabs->addTab(new AdminLogTab(sys_), QStringLiteral("审计日志"));
-            tabs->addTab(new AdminImportTab(), QStringLiteral("导入导出"));
+            tabs->addTab(new AdminLogTab(sys_, adm->acc.id), QStringLiteral("审计日志"));
+            tabs->addTab(new AdminImportTab(sys_), QStringLiteral("导入导出"));
             break;
         }
     }

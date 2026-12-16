@@ -11,6 +11,7 @@
 
 #include "ranking.h"
 #include "biz_common.h"
+#include "extra/security.h"
 #include "tabs.h"
 
 RankingTab::RankingTab(GradeSystem& sys, bool teacher_mode, const Teacher* teacher,
@@ -212,8 +213,9 @@ ChangePasswordTab::ChangePasswordTab(GradeSystem& sys, Role role,
             message_->setText(QStringLiteral("两次输入的新密码不一致，未修改。"));
             return;
         }
-        if (first_->text().toStdString().size() < 4) {
-            message_->setText(QStringLiteral("新密码至少 4 位，未修改。"));
+        const std::string policy = extra::PasswordPolicy::validate(ss(first_->text()));
+        if (!policy.empty()) {
+            message_->setText(QStringLiteral("新密码不符合要求：%1，未修改。").arg(qs(policy)));
             return;
         }
         if (sys_.modify_password(role_, user_id_, ss(old_->text()), ss(first_->text()))) {

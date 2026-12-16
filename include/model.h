@@ -24,6 +24,8 @@ struct account_info {
     std::string pwd;
     bool disabled = false;
     std::vector<std::string> login_history;
+    int failed_login_attempts = 0;   // 连续登录失败次数；登录成功清零
+    bool locked = false;             // 连续失败达到上限后锁定，需管理员解锁
 };
 
 class User {

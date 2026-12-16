@@ -14,6 +14,7 @@ class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QPlainTextEdit;
 class QPushButton;
 class QTabWidget;
 
@@ -224,6 +225,7 @@ private:
     void remove_admin();
     void reset_password(Role role);
     void toggle_disabled(Role role);
+    void unlock_account(Role role);
     GradeSystem& sys_;
     std::string admin_id_;
     QTableWidget* stu_table_ = nullptr;
@@ -257,18 +259,32 @@ private:
 
 class AdminLogTab : public RefreshableTab {
 public:
-    AdminLogTab(GradeSystem& sys, QWidget* parent = nullptr);
+    AdminLogTab(GradeSystem& sys, const std::string& admin_id, QWidget* parent = nullptr);
     void refresh() override;
 private:
+    void clear_logs();
     GradeSystem& sys_;
+    std::string admin_id_;
     QTableWidget* table_ = nullptr;
 };
 
-// 导入导出占位页：等 C 的 src/extra/import_export 发布后接入
+// 导入导出页：接入 C 的 DataImporter / DataExporter（include/extra/import_export.h）
 class AdminImportTab : public RefreshableTab {
 public:
-    explicit AdminImportTab(QWidget* parent = nullptr);
-    void refresh() override {}
+    explicit AdminImportTab(GradeSystem& sys, QWidget* parent = nullptr);
+    void refresh() override;
+private:
+    void reload_exams();
+    void do_import(bool scores, bool skip_bad);
+    void show_export(const std::string& path, bool ok, const std::string& error);
+    GradeSystem& sys_;
+    QComboBox* class_combo_ = nullptr;
+    QComboBox* exam_combo_ = nullptr;
+    QComboBox* kind_combo_ = nullptr;
+    QComboBox* subject_combo_ = nullptr;
+    QComboBox* order_combo_ = nullptr;
+    QLabel* result_ = nullptr;
+    QPlainTextEdit* report_ = nullptr;
 };
 
 #endif // UI_TABS_H

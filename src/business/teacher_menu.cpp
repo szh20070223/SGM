@@ -14,6 +14,7 @@
 #include "GradeSystem.h"
 #include "biz_common.h"
 #include "export.h"
+#include "extra/security.h"
 #include "menu.h"
 #include "menus.h"
 #include "model.h"
@@ -433,8 +434,9 @@ void TeacherMenu::change_password() {
         pause();
         return;
     }
-    if (newpwd.size() < 4) {
-        std::cout << "密码至少 4 位，未修改。\n";
+    const std::string policy = extra::PasswordPolicy::validate(newpwd);
+    if (!policy.empty()) {
+        std::cout << "新密码不符合要求：" << policy << "，未修改。\n";
         pause();
         return;
     }

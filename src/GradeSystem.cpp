@@ -1,5 +1,6 @@
 #include "GradeSystem.h"
 #include "utils.h"
+#include "extra/security.h"
 #include <algorithm>
 #include <cctype>
 #include <unordered_set>
@@ -21,26 +22,51 @@ void GradeSystem::rebuild_index() {
     for (size_t i = 0; i < admins_.size();   ++i) admin_index_[admins_[i]->acc.id]   = i;
 }
 
-User* GradeSystem::login(Role r, const std::string& id, const std::string& pwd) {
-    User* u = nullptr;
+User* GradeSystem::find_user(Role r, const std::string& id) {
+    switch (r) {
+        case Role::Student: return find_student(id);
+        case Role::Teacher: return find_teacher(id);
+        case Role::Admin:   return find_admin(id);
+    }
+    return nullptr;
+}
+
+const User* GradeSystem::find_user(Role r, const std::string& id) const {
     switch (r) {
         case Role::Student: {
             auto it = stu_index_.find(id);
-            if (it != stu_index_.end()) u = students_[it->second].get();
-            break;
+            return it == stu_index_.end() ? nullptr : students_[it->second].get();
         }
         case Role::Teacher: {
             auto it = teacher_index_.find(id);
-            if (it != teacher_index_.end()) u = teachers_[it->second].get();
-            break;
+            return it == teacher_index_.end() ? nullptr : teachers_[it->second].get();
         }
         case Role::Admin: {
             auto it = admin_index_.find(id);
-            if (it != admin_index_.end()) u = admins_[it->second].get();
-            break;
+            return it == admin_index_.end() ? nullptr : admins_[it->second].get();
         }
     }
-    if (!u || u->acc.disabled || !u->check_password(pwd)) return nullptr;
+    return nullptr;
+}
+
+User* GradeSystem::login(Role r, const std::string& id, const std::string& pwd) {
+    User* u = find_user(r, id);
+    if (!u) return nullptr;
+    if (u->acc.locked) return nullptr;      // 已锁定：密码对也不放行，等管理员解锁
+    if (u->acc.disabled) return nullptr;
+
+    if (!u->check_password(pwd)) {
+        // 密码错误：累计失败次数，达到上限就锁定并落盘
+        ++u->acc.failed_login_attempts;
+        if (u->acc.failed_login_attempts >= max_login_attempts())
+            u->acc.locked = true;
+        append_log(id, u->role_name(), "login_failed",
+                   u->acc.locked ? "密码错误，账号已锁定" : "密码错误");
+        save();
+        return nullptr;
+    }
+
+    u->acc.failed_login_attempts = 0;       // 密码正确，清零失败次数
 
     // 旧版本的明文密码：登录成功后原地升级成加盐哈希，随本次 save() 落盘
     if (!u->acc.pwd.empty() && !User::is_hashed(u->acc.pwd))
@@ -52,12 +78,30 @@ User* GradeSystem::login(Role r, const std::string& id, const std::string& pwd) 
     return u;
 }
 
+bool GradeSystem::is_locked(Role r, const std::string& id) const {
+    const User* u = find_user(r, id);
+    return u != nullptr && u->acc.locked;
+}
+
+int GradeSystem::failed_login_attempts(Role r, const std::string& id) const {
+    const User* u = find_user(r, id);
+    return u == nullptr ? 0 : u->acc.failed_login_attempts;
+}
+
+bool GradeSystem::unlock_account(Role r, const std::string& id) {
+    User* u = find_user(r, id);
+    if (!u) return false;
+    u->acc.failed_login_attempts = 0;
+    u->acc.locked = false;
+    save();
+    return true;
+}
+
 bool GradeSystem::modify_password(Role r, const std::string& id,
                                   const std::string& oldpwd, const std::string& newpwd) {
-    User* u = nullptr;
-    if (r == Role::Student) u = find_student(id);
-    else if (r == Role::Teacher) u = find_teacher(id);
-    else u = find_admin(id);
+    // 新密码必须通过统一强度策略（与 C 的账号安全菜单同一套规则）
+    if (!extra::PasswordPolicy::validate(newpwd).empty()) return false;
+    User* u = find_user(r, id);
     if (!u || !u->check_password(oldpwd)) return false;
     u->set_password(newpwd);
     append_log(id, u->role_name(), "modify_password", "修改密码");
@@ -66,11 +110,13 @@ bool GradeSystem::modify_password(Role r, const std::string& id,
 }
 
 bool GradeSystem::reset_password(Role r, const std::string& id, const std::string& newpwd) {
-    User* u = (r == Role::Student) ? (User*)find_student(id)
-            : (r == Role::Teacher) ? (User*)find_teacher(id)
-            :                        (User*)find_admin(id);
+    if (!extra::PasswordPolicy::validate(newpwd).empty()) return false;
+    User* u = find_user(r, id);
     if (!u) return false;
     u->set_password(newpwd);
+    // 管理员重置密码后顺手解除锁定，避免"密码已重置但账号仍锁着"
+    u->acc.failed_login_attempts = 0;
+    u->acc.locked = false;
     append_log(id, u->role_name(), "reset_password", "管理员重置密码");
     save();
     return true;
@@ -130,8 +176,21 @@ void GradeSystem::trim_logs() {
                 logs_.begin() + static_cast<std::ptrdiff_t>(logs_.size() - log_limit()));
 }
 
+// 清空全部日志并立即落盘；不自动追加新日志（调用方自己补"谁清空的"审计记录）
+bool GradeSystem::clear_logs() {
+    std::vector<log_entry> backup = logs_;
+    logs_.clear();
+    if (!save()) {          // 落盘失败就把内存恢复，避免内存和文件不一致
+        logs_ = std::move(backup);
+        return false;
+    }
+    return true;
+}
+
 bool GradeSystem::add_student(std::unique_ptr<Student> s) {
     if (!s || s->acc.id.empty() || stu_index_.count(s->acc.id)) return false;
+    if (!s->acc.pwd.empty() && !extra::PasswordPolicy::validate(s->acc.pwd).empty())
+        return false;                        // 初始密码也要满足统一强度策略
     ensure_hashed(*s);                       // 外部传进来的明文密码在这里落成哈希
     students_.push_back(std::move(s));
     stu_index_[students_.back()->acc.id] = students_.size() - 1;
@@ -140,6 +199,8 @@ bool GradeSystem::add_student(std::unique_ptr<Student> s) {
 }
 bool GradeSystem::add_teacher(std::unique_ptr<Teacher> t) {
     if (!t || t->acc.id.empty() || teacher_index_.count(t->acc.id)) return false;
+    if (!t->acc.pwd.empty() && !extra::PasswordPolicy::validate(t->acc.pwd).empty())
+        return false;
     ensure_hashed(*t);
     teachers_.push_back(std::move(t));
     teacher_index_[teachers_.back()->acc.id] = teachers_.size() - 1;
@@ -148,6 +209,8 @@ bool GradeSystem::add_teacher(std::unique_ptr<Teacher> t) {
 }
 bool GradeSystem::add_admin(std::unique_ptr<Admin> a) {
     if (!a || a->acc.id.empty() || admin_index_.count(a->acc.id)) return false;
+    if (!a->acc.pwd.empty() && !extra::PasswordPolicy::validate(a->acc.pwd).empty())
+        return false;
     ensure_hashed(*a);
     admins_.push_back(std::move(a));
     admin_index_[admins_.back()->acc.id] = admins_.size() - 1;
@@ -378,6 +441,12 @@ bool GradeSystem::remove_subject(const std::string& subject, bool force) {
     if (!force && count_scores_of_subject(s) > 0) return false;
 
     subjects_.erase(it);
+    // 教师的任教科目里也别留着一个已经删掉的科目
+    for (auto& t : teachers_) {
+        if (!t) continue;
+        t->subjects.erase(std::remove(t->subjects.begin(), t->subjects.end(), s),
+                          t->subjects.end());
+    }
     save();
     return true;
 }
@@ -397,6 +466,17 @@ bool GradeSystem::rename_subject(const std::string& from, const std::string& to)
         for (auto& e : p->grades)
             for (auto& g : e.grades)
                 if (g.subject == a) g.subject = b;
+    }
+    // 教师的任教科目同步改名（改名后可能出现重复项，去重）
+    for (auto& t : teachers_) {
+        if (!t) continue;
+        for (auto& s : t->subjects)
+            if (s == a) s = b;
+        std::vector<std::string> cleaned;
+        for (const auto& s : t->subjects)
+            if (std::find(cleaned.begin(), cleaned.end(), s) == cleaned.end())
+                cleaned.push_back(s);
+        t->subjects = std::move(cleaned);
     }
     save();
     return true;
@@ -423,6 +503,11 @@ std::string check_student_row(GradeSystem& sys, const Student& row,
 
     const std::string cid = trim_copy(row.class_id);
     if (!cid.empty() && sys.find_class(cid) == nullptr) return "班级不存在：" + cid;
+
+    if (!row.acc.pwd.empty()) {
+        const std::string policy = extra::PasswordPolicy::validate(row.acc.pwd);
+        if (!policy.empty()) return "初始密码不符合强度要求：" + policy;
+    }
 
     for (const auto& e : row.grades) {
         if (trim_copy(e.exam_name).empty()) return "考试名称为空白";

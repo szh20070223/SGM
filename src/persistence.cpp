@@ -27,7 +27,9 @@ void from_json(const json& j, exam_record& e) {
 
 void to_json(json& j, const account_info& a) {
     j = json{{"id", a.id}, {"name", a.name}, {"pwd", a.pwd},
-             {"disabled", a.disabled}, {"login_history", a.login_history}};
+             {"disabled", a.disabled}, {"login_history", a.login_history},
+             {"failed_login_attempts", a.failed_login_attempts},
+             {"locked", a.locked}};
 }
 
 void from_json(const json& j, account_info& a) {
@@ -36,6 +38,8 @@ void from_json(const json& j, account_info& a) {
     a.pwd           = j.value("pwd", "");
     a.disabled      = j.value("disabled", false);
     a.login_history = j.value("login_history", std::vector<std::string>{});
+    a.failed_login_attempts = j.value("failed_login_attempts", 0);
+    a.locked        = j.value("locked", false);
 }
 
 void to_json(json& j, const class_info& c) {

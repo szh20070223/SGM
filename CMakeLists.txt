@@ -9,6 +9,12 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
+# 源码统一 UTF-8（无 BOM）；MSVC 不指定 /utf-8 会把中文当成本地代码页，
+# 这里显式设置，保证 A/B/C 的中文字符串在 MSVC 下也能正确编译。
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
+
 add_library(nlohmann_json INTERFACE)
 
 target_include_directories(nlohmann_json INTERFACE
@@ -28,12 +34,21 @@ add_library(t STATIC
     src/business/student_menu.cpp
     src/business/teacher_menu.cpp
     src/business/export.cpp
-    # ---- 还未实现的菜单入口占位（只剩管理员端，C 负责）----
-    src/menus_stub.cpp
+    # ---- 扩展层（C）----
+    src/extra/admin_menu.cpp
+    src/extra/admin_data_menu.cpp
+    src/extra/admin_io_menu.cpp
+    src/extra/import_export.cpp
+    src/extra/visualize.cpp
+    src/extra/backup.cpp
+    src/extra/security.cpp
+    src/extra/log_center.cpp
 )
 
 target_include_directories(t PUBLIC
     ${PROJECT_SOURCE_DIR}/include
+    # B 的 ranking.h / stats.h / biz_common.h / ui.h 在 src/business 下
+    ${PROJECT_SOURCE_DIR}/src/business
 )
 
 target_link_libraries(t PRIVATE

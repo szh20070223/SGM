@@ -11,16 +11,19 @@
 |---|---|---|
 | Phase 1 | 核心骨架：数据模型 / User 体系 / JSON 持久化 / 登录 / 索引 | ✅ 完成 |
 | Phase 2 | 学生端、教师端业务菜单（含排名 1,1,3、成绩统计） | ✅ 完成（PR #2 已合并） |
-| Phase 3 | 管理员端菜单、TXT 导入导出 | 🟡 未开始（**当前唯一空白**，见 §十） |
+| Phase 3 | 管理员端菜单、TXT 导入导出、日志 / 备份恢复 | ✅ 完成（C 的扩展层已合并） |
 | Phase 4 | 联调、测试、报告、答辩 | 🟡 进行中 |
 
 当前可运行状态：编译通过，三类角色都能登录；学生端 / 教师端功能完整；
-**管理员登录后仍是占位提示**（C 尚未开始）；数据层（CRUD、班级、科目、
-批量导入、密码哈希、审计日志、写盘安全）已全部就绪。
+管理员登录后进入完整的管理员菜单（学生 / 教师 / 管理员账号、班级、科目、成绩、
+导入导出、统计可视化、操作日志、备份恢复、账号安全）；数据层（CRUD、班级、科目、
+批量导入、密码哈希、审计日志、写盘安全、登录失败锁定）已全部就绪。
 
 - core 接口已冻结（只加不改），新增接口都会同步写到本文件 §五。
-- 回归测试目前只在开发机临时目录跑（220 项断言），仓库里的 `tests/` 待建。
+- 回归测试：C 的 `tests/extra_selftest.cpp`（83 项，单独编译，见 §二）；
+  A 的 220+ 项断言测试目前在开发机临时目录跑。
 - Qt 界面版已在 `ui/`（登录 + 学生 / 教师 / 管理员三端页面，默认 `S3_BUILD_UI=OFF` 不参与构建），见 §二。
+- C 的扩展层交付说明和给 A 的接口清单在 `docs/C-交付说明.md`、`docs/C-对A的接口清单.md`，接口已全部补齐，见 §十一。
 
 ---
 
@@ -75,7 +78,18 @@ build-ui\ui\spring3_ui.exe            # 数据目录默认 ./data，也可传参
 |---|---|
 | 学生 | 个人信息、我的成绩（含平均分/绩点）、排名（总分/平均分/单科，升降序）、登录记录、导出报表、修改密码 |
 | 教师 | 我的班级与学生、检索/编辑学生、录入成绩、成绩统计（含不及格）、班级排名、导出报表、修改密码 |
-| 管理员 | 账号管理（学生/教师/管理员：新建、编辑、分班、禁用、重置密码、删除、任教科目/班级）、班级管理（新建/编辑/删除）、科目管理（新增/改名/强删）、审计日志、导入导出（占位，等 C 的模块） |
+| 管理员 | 账号管理（学生/教师/管理员：新建、编辑、分班、禁用、解锁、重置密码、删除、任教科目/班级）、班级管理（新建/编辑/删除）、科目管理（新增/改名/强删）、审计日志（含清空）、导入导出（接入 C 的 DataImporter / DataExporter） |
+
+### 模块自测（C 的扩展层）
+
+`tests/extra_selftest.cpp` 不加入 `t` 库，单独编译并链接 `build/libt.a`：
+
+```powershell
+g++ -std=c++17 -Iinclude -Isrc/business -Ithird_party tests/extra_selftest.cpp build/libt.a -o build/extra_selftest.exe
+.\build\extra_selftest.exe      # 预期 PASS=83 FAIL=0
+```
+
+（MSVC 版命令见 `docs/C-交付说明.md`。）
 
 ## 三、默认账号
 
@@ -111,8 +125,10 @@ project/
 │   ├── utils.cpp            # [A] 时间格式化
 │   ├── main.cpp             # [A] 登录循环 + 角色分发
 │   ├── business/            # [B] 学生端 / 教师端菜单、排名、统计、控制台工具
-│   ├── extra/               # [C] 管理员端菜单、导入导出（待建）
-│   └── menus_stub.cpp       # [C] 目前只剩 run_admin_menu 占位，C 完成后删除
+│   ├── extra/               # [C] 管理员菜单、导入导出、可视化、备份、日志、安全策略
+│   └── (无菜单占位文件：menus_stub.cpp 已随 C 的菜单删除)
+├── tests/extra_selftest.cpp # [C] 模块自测（不加入 t 库，单独编译）
+├── docs/                    # C 交付说明 / 给 A 的接口清单
 ├── ui/                      # Qt 界面版（默认不编，-DS3_BUILD_UI=ON 才参与）
 │   ├── CMakeLists.txt       # spring3_ui target，链接 t + Qt6::Widgets
 │   ├── main.cpp             # 界面入口（加载数据、循环登录）
@@ -131,7 +147,7 @@ project/
 |---|---|---|
 | A（本人） | core：模型 / 持久化 / 账号 / 索引 / 校验 / 班级科目 / 导入 / 审计日志 | `include/model.h` `GradeSystem.h` `src/GradeSystem.cpp` `persistence.cpp` `user.cpp` `utils.cpp` `main.cpp` |
 | B | 学生端、教师端菜单；排名与统计算法 | `src/business/*` `include/menu.h` |
-| C | 管理员端菜单；TXT/CSV 导入导出 | `src/extra/*`（待建）、`CMakeLists.txt` 的源文件列表 |
+| C | 管理员端菜单；TXT/CSV 导入导出；可视化 / 日志 / 备份恢复 / 账号安全 | `include/extra/*` `src/extra/*` `tests/extra_selftest.cpp` `docs/*`、`CMakeLists.txt` 的源文件列表 |
 
 ---
 
@@ -147,6 +163,17 @@ bool  modify_password(Role r, const std::string& id,
                       const std::string& oldpwd, const std::string& newpwd);
 bool  reset_password(Role r, const std::string& id, const std::string& newpwd); // 管理员
 bool  set_disabled(Role r, const std::string& id, bool disabled);               // 管理员
+
+// 登录失败锁定：密码连续错 3 次锁定账号；锁定期内密码对也不放行，需管理员解锁
+static constexpr int max_login_attempts();                 // 3
+bool  is_locked(Role r, const std::string& id) const;
+int   failed_login_attempts(Role r, const std::string& id) const;
+bool  unlock_account(Role r, const std::string& id);       // 清零失败次数并解锁
+// 密码强度（复用 C 的 extra::PasswordPolicy，见 include/extra/security.h）：
+//   至少 8 位、同时含字母和数字、不能有空白字符
+//   modify_password / reset_password 新密码不合格直接返回 false；
+//   add_student / add_teacher / add_admin / import_students_batch 同样校验初始密码
+//   reset_password 成功后会顺手清零失败次数并解锁
 ```
 
 ### 查询（B / C 只用这些，不碰私有成员）
@@ -164,6 +191,7 @@ const std::vector<class_info>& classes() const;
 // 审计日志（只读，管理员端展示用）
 const std::vector<log_entry>& logs() const;
 std::vector<log_entry> recent_logs(std::size_t n = 0) const;   // 最新在前，0 = 全部
+bool clear_logs();   // 清空全部日志并立即 save()；不自动追加日志（调用方自己补审计记录）
 ```
 
 ### 写入（内部自动 `save()`，含 0~100 校验）
@@ -277,6 +305,11 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
   - 旧数据里的明文密码**在下次登录成功时自动升级**成哈希并落盘，无需手动迁移。
   - `add_*` / 批量导入进来的明文密码会在入库时自动转成哈希。
   - 课程级实现：FNV-1a 不是密码学安全的 KDF，生产应换 bcrypt / scrypt / argon2。
+- 密码强度：统一走 `extra::PasswordPolicy`（`include/extra/security.h`）：
+  至少 8 位、同时含字母和数字、不能有空白字符；不满足时写操作返回 `false` 且不改数据。
+- 账号安全字段：`account_info` 新增 `failed_login_attempts`（连续失败次数）和
+  `locked`（是否锁定）；旧 JSON 缺字段时按 `0 / false` 读取。密码错 3 次锁定，
+  登录成功或 `unlock_account` / `reset_password` 清零。
 - 备份：直接复制 `data/` 目录即可；恢复同理。
 
 ### 写盘安全（A 已实现）
@@ -312,8 +345,9 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
 
 ## 九、给 B / C 的交接说明
 
-- 菜单函数声明见 `include/menus.h`；实现替换 `src/menus_stub.cpp`（或新建文件并在
-  `CMakeLists.txt` 的 `t` 库源列表中追加）。
+- 菜单函数声明见 `include/menus.h`；三个入口的实现已分别落在
+  `src/business/student_menu.cpp`、`src/business/teacher_menu.cpp`、`src/extra/admin_menu.cpp`
+  （`src/menus_stub.cpp` 已删除）。
 - 登录后获得 `User&`；学生用 `dynamic_cast<Student&>(u)`，教师用 `Teacher&`。
 - 数据访问只走 `GradeSystem` 公有方法；写操作内部已 `save()`，业务层不必手动落盘。
 - 批量导入请调用 `import_students_batch / import_scores_batch`，
@@ -326,69 +360,49 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
 
 ## 十、剩余任务与分工
 
-> 现状：core（A）功能已清零，学生端 / 教师端（B）已完成并合并。
-> 剩下的只有 **C 的管理员端 + 导入导出**，以及全组的报告 / 演示物。
+> 现状：core（A）功能已清零并补齐 C 需要的接口；学生端 / 教师端（B）已完成并合并；
+> C 的管理员端 + 导入导出 + 可视化 / 日志 / 备份 / 账号安全已合并到 main。
+> 剩下的主要是全组的报告 / 演示物。
 
 ### 总览
 
-| 任务 | 负责人 | 估时 | 依赖 |
-|---|---|---|---|
-| 管理员端菜单 `src/extra/admin_menu.cpp` | C | 1.5~2 天 | 无，core 接口已就绪 |
-| TXT/CSV 导入导出 `src/extra/import_export.cpp` | C | 1~2 天 | 同上 |
-| 清理 `business/biz_common.h` 过时注释 | B | 0.2 天 | 无 |
-| 演示种子数据（3 班 × 30 人 + 两次考试） | B | 0.5 天 | 用导入接口灌 |
-| 课程设计报告 | 全员分摊 | 1~2 天 | 各模块完成后写 |
-| 答辩 PPT | 任一人 | 0.5~1 天 | 报告完成 |
-| 联调支持 / 架构章节 / UI 接入说明 | A | 0.5 天 | 随时 |
-| Qt 界面页（可选，`ui/`） | A | 已完成 | 登录 + 三端页面；管理员"导入导出"页暂为占位，等 C 的模块发布后接入 |
-
-### C：管理员端菜单逐项对照
-
-新建 `src/extra/admin_menu.cpp` 实现 `run_admin_menu(GradeSystem&, Admin&)`，
-并把 `src/menus_stub.cpp` 从 `CMakeLists.txt` 的源文件列表里删掉
-（否则 `run_admin_menu` 重复定义，链接报 `multiple definition`）。
-
-| 菜单项 | 调用的接口 | 验收点 |
+| 任务 | 负责人 | 状态 |
 |---|---|---|
-| 学生账号：列出 / 新建 / 删除 | `all_students()` `add_student` `remove_student` | 重复学号被拒绝 |
-| 学生资料：姓名 / 性别 / 年级 / 电话 | `update_student_profile` | 传空串能清空字段 |
-| 学生分班 | `set_student_class` | 分到不存在的班级被拒绝 |
-| 教师账号：列出 / 新建 / 删除 | `all_teachers()` `add_teacher` `remove_teacher` | 删教师后班主任字段自动清空 |
-| 教师资料 / 任教科目 | `update_teacher_profile` `set_teacher_subjects` | 科目自动去重、丢空项 |
-| 重置密码 / 禁用启用 | `reset_password` `set_disabled` | 被禁用的账号登录失败 |
-| 管理员账号 | `add_admin` `remove_admin` | 删最后一个管理员被拒绝 |
-| 班级：建 / 改 / 删 | `add_class` `update_class` `remove_class` | 班里有学生时删不掉 |
-| 班主任 / 教师任教班级 | `assign_head_teacher` `add_teacher_class` `remove_teacher_class` | 班主任必须是已存在的教师 |
-| 科目：建 / 删 / 改名 | `add_subject` `remove_subject(force)` `rename_subject` | 有成绩引用的科目默认删不掉 |
-| 审计日志 | `logs()` / `recent_logs(n)` | 最新在前；最多保留 2000 条 |
-
-留痕：每个写操作**先** `sys.append_log(adm.acc.id, "管理员", "动作", "细节")`、
-**再**调写方法，日志会随那次操作内部的 `save()` 一起落盘。
-
-### C：导入导出
-
-| 功能 | 做法 | 验收点 |
-|---|---|---|
-| 导入学生 | 解析 TXT/CSV → `std::vector<Student>` → `import_students_batch` | 坏行报下标 + 原因，`skip_bad` 可跳过 |
-| 导入成绩 | 解析 → `std::vector<score_row>` → `import_scores_batch` | 同上 |
-| 导出成绩单 | 遍历学生 / 班级，写 TXT 或 CSV | 中文不乱码，未考科目留空 |
-| 导出统计 | 复用 `StatsManager` 的结果写文件 | 与教师端屏幕上的数字一致 |
-
-导入顺序必须是 **班级 → 学生 → 成绩**：学生行里的 `class_id` 必须已存在于
-`classes.json`，否则该行会失败（可 `skip_bad` 跳过）。
-
-### B：收尾
-
-- `src/business/biz_common.h` 开头"A 还没有班级 / 科目接口"的注释已过时，可删；
-  `class_ids_of()` 的兜底逻辑可换成直接读 `sys.classes()`。
-- （可选）教师端"批量录入"可以攒一批后调 `import_scores_batch`，只落盘一次。
+| 管理员端菜单 / 导入导出 / 可视化 / 日志 / 备份 / 账号安全 | C | ✅ 已交付并合并（见 §十一） |
+| 登录失败锁定 / 解锁、清空日志、管理员列表、密码策略接入 | A | ✅ 已补齐 |
+| Qt 界面（`ui/`，默认不编） | A | ✅ 登录 + 三端页面（含导入导出页） |
+| 清理 `business/biz_common.h` 过时注释 | B | ✅ 已做（PR #3） |
+| 演示种子数据（3 班 × 30 人 + 两次考试） | B | 待做（0.5 天，用导入接口灌） |
+| 课程设计报告 | 全员分摊 | 待做（1~2 天） |
+| 答辩 PPT | 任一人 | 待做（0.5~1 天） |
+| 联调支持 / 架构章节 | A | 随时 |
 
 ### 全员
 
 - **课程设计报告**：A 写架构 / 类图 / 接口契约 / 持久化与安全；B 写排名与统计算法；
   C 写管理员端与导入导出；最后统一核对截图与数据。
 - **演示种子数据**：3 个班各 30 人、两次考试、几组同分（演示 1,1,3 并列规则）。
-- **答辩 PPT**：演示动线 + 架构图 + 亮点（写盘安全、密码哈希、批量导入回滚）。
+- **答辩 PPT**：演示动线 + 架构图 + 亮点（写盘安全、密码哈希、批量导入回滚、登录锁定）。
+
+---
+
+## 十一、C 扩展层交付（已合并）
+
+C 的扩展层（管理员端菜单、TXT/CSV 导入导出、统计可视化、操作日志检索、
+数据备份恢复、账号安全）已合并进 `main`，交付说明见 `docs/C-交付说明.md`。
+C 需要的接口（`docs/C-对A的接口清单.md`）已全部由 A 补齐：
+
+| C 的接口需求 | A 的落实 |
+|---|---|
+| `all_admins()` | ✅ `GradeSystem.h` 已有（与 `all_students()` 同风格） |
+| 登录失败锁定：`is_locked` / `failed_login_attempts` / `unlock_account` + `account_info` 字段 | ✅ `model.h` 新增 `failed_login_attempts` / `locked`；`login()` 密码错 3 次锁定；`persistence.cpp` 序列化 |
+| `clear_logs()` | ✅ 清空并 `save()`，失败回滚；不自动追加日志 |
+| 密码强度 `extra::PasswordPolicy` | ✅ `modify_password` / `reset_password` / `add_*` / `import_students_batch` 统一校验；B 的菜单和 Qt 界面的提示同步成同一规则 |
+| （可选）`reset_password` 解除锁定 | ✅ 已做 |
+| （可选）删科目 / 改科目名同步 `Teacher::subjects` | ✅ `remove_subject` / `rename_subject` 同步 |
+
+C 的 `include/extra/core_compat.h` 是编译期探测（有接口就调用、没有就提示），
+接口补上后 C 的菜单自动生效，C 的业务代码不需要改。
 
 
 
