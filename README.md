@@ -131,6 +131,7 @@ project/
 │   ├── extra/               # [C] 管理员菜单、导入导出、可视化、备份、日志、安全策略
 │   └── (无菜单占位文件：menus_stub.cpp 已随 C 的菜单删除)
 ├── tests/extra_selftest.cpp # [C] 模块自测（不加入 t 库，单独编译）
+├── demo-data/               # 演示数据 CSV（90 学生 + 720 条成绩）与账号说明
 ├── docs/                    # 报告写作参考资料 / C 交付说明 / 给 A 的接口清单
 ├── ui/                      # Qt 界面版（默认不编，-DS3_BUILD_UI=ON 才参与）
 │   ├── CMakeLists.txt       # spring3_ui target，链接 t + Qt6::Widgets
@@ -375,7 +376,7 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
 | 登录失败锁定 / 解锁、清空日志、管理员列表、密码策略接入 | A | ✅ 已补齐 |
 | Qt 界面（`ui/`，默认不编） | A | ✅ 登录 + 三端页面（含导入导出页） |
 | 清理 `business/biz_common.h` 过时注释 | B | ✅ 已做（PR #3） |
-| 演示种子数据（3 班 × 30 人 + 两次考试） | B | 待做（0.5 天，用导入接口灌） |
+| 演示种子数据（3 班 × 30 人 + 两次考试） | A/B | ✅ 已生成：`demo-data/` 的 CSV 与说明，完整数据已灌入本地 `data/` |
 | 课程设计报告 | 全员分摊 | 待做（1~2 天） |
 | 答辩 PPT | 任一人 | 待做（0.5~1 天） |
 | 联调支持 / 架构章节 | A | 随时 |
