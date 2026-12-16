@@ -67,9 +67,11 @@ public:
     void finish() { layout_->addRow(buttons_); }
 
     QString line(int i) const {
+        if (i < 0 || i >= static_cast<int>(lines_.size())) return QString();
         return lines_[static_cast<std::size_t>(i)]->text().trimmed();
     }
     int combo(int i) const {
+        if (i < 0 || i >= static_cast<int>(combos_.size())) return 0;
         return combos_[static_cast<std::size_t>(i)]->currentIndex();
     }
 
@@ -261,10 +263,10 @@ void AdminAccountsTab::add_student() {
     s->acc.name = ss(dlg.line(1));
     s->gender = ss(dlg.line(2));
     s->grade = ss(dlg.line(3));
-    const int ci = dlg.combo(4);
+    const int ci = dlg.combo(0);                 // combos_ 里只有"班级"这一个下拉框
     if (ci >= 1) s->class_id = sys_.classes()[static_cast<std::size_t>(ci - 1)].class_id;
-    s->phone = ss(dlg.line(5));
-    s->acc.pwd = ss(dlg.line(6));
+    s->phone = ss(dlg.line(4));                  // lines_ 里没有下拉框，行号是连续的
+    s->acc.pwd = ss(dlg.line(5));
     if (const std::string policy = extra::PasswordPolicy::validate(s->acc.pwd); !policy.empty()) {
         QMessageBox::warning(this, QStringLiteral("密码不符合要求"), qs(policy));
         return;
@@ -574,7 +576,7 @@ void AdminClassTab::add_class() {
     c.class_id = ss(dlg.line(0));
     c.class_name = ss(dlg.line(1));
     c.grade = ss(dlg.line(2));
-    const int ti = dlg.combo(3);
+    const int ti = dlg.combo(0);                 // combos_ 里只有"班主任"这一个下拉框
     if (ti >= 1) c.head_teacher_id = sys_.all_teachers()[static_cast<std::size_t>(ti - 1)]->acc.id;
     log_admin(sys_, admin_id_, "add_class", "新建班级: " + c.class_id);
     if (!sys_.add_class(c))
@@ -603,7 +605,7 @@ void AdminClassTab::edit_class() {
     class_info x = *c;
     x.class_name = ss(dlg.line(1));
     x.grade = ss(dlg.line(2));
-    const int ti = dlg.combo(3);
+    const int ti = dlg.combo(0);
     x.head_teacher_id = ti >= 1 ? sys_.all_teachers()[static_cast<std::size_t>(ti - 1)]->acc.id : std::string();
     log_admin(sys_, admin_id_, "update_class", "修改班级: " + id);
     if (!sys_.update_class(x))
