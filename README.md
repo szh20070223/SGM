@@ -131,7 +131,7 @@ project/
 │   ├── extra/               # [C] 管理员菜单、导入导出、可视化、备份、日志、安全策略
 │   └── (无菜单占位文件：menus_stub.cpp 已随 C 的菜单删除)
 ├── tests/extra_selftest.cpp # [C] 模块自测（不加入 t 库，单独编译）
-├── docs/                    # C 交付说明 / 给 A 的接口清单
+├── docs/                    # 报告写作参考资料 / C 交付说明 / 给 A 的接口清单
 ├── ui/                      # Qt 界面版（默认不编，-DS3_BUILD_UI=ON 才参与）
 │   ├── CMakeLists.txt       # spring3_ui target，链接 t + Qt6::Widgets
 │   ├── main.cpp             # 界面入口（加载数据、循环登录）
