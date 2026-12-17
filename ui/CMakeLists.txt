@@ -9,6 +9,9 @@ add_executable(spring3_ui
     ui_common.h
     tabs.h
     ranking_tab.cpp
+    chart_widgets.cpp
+    chart_widgets.h
+    chart_tab.cpp
     student_tabs.cpp
     teacher_tabs.cpp
     admin_tabs.cpp

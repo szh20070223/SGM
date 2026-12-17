@@ -43,6 +43,7 @@ MainWindow::MainWindow(GradeSystem& sys, User& user, QWidget* parent)
             tabs->addTab(new TeacherSearchTab(sys_, tch->acc.id), QStringLiteral("检索/编辑学生"));
             tabs->addTab(new TeacherScoreTab(sys_, tch->acc.id), QStringLiteral("录入成绩"));
             tabs->addTab(new TeacherStatsTab(sys_, tch->acc.id), QStringLiteral("成绩统计"));
+            tabs->addTab(new ScoreChartTab(sys_, tch->acc.id, false), QStringLiteral("成绩可视化"));
             tabs->addTab(new RankingTab(sys_, true, tch, nullptr), QStringLiteral("班级排名"));
             tabs->addTab(new TeacherExportTab(sys_, tch->acc.id), QStringLiteral("导出报表"));
             tabs->addTab(new ChangePasswordTab(sys_, Role::Teacher, tch->acc.id),
@@ -54,6 +55,7 @@ MainWindow::MainWindow(GradeSystem& sys, User& user, QWidget* parent)
             tabs->addTab(new AdminAccountsTab(sys_, adm->acc.id), QStringLiteral("账号管理"));
             tabs->addTab(new AdminClassTab(sys_, adm->acc.id), QStringLiteral("班级管理"));
             tabs->addTab(new AdminSubjectTab(sys_, adm->acc.id), QStringLiteral("科目管理"));
+            tabs->addTab(new ScoreChartTab(sys_, "", true), QStringLiteral("成绩可视化"));
             tabs->addTab(new AdminLogTab(sys_, adm->acc.id), QStringLiteral("审计日志"));
             tabs->addTab(new AdminImportTab(sys_), QStringLiteral("导入导出"));
             break;

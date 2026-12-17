@@ -17,6 +17,8 @@ class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
 class QTabWidget;
+class BarChartWidget;
+class PieChartWidget;
 
 // ============================================================
 //  排名页：学生 / 教师共用（排名算法直接调 B 的 RankManager）
@@ -198,6 +200,31 @@ private:
     QComboBox* class_combo_ = nullptr;
     QComboBox* exam_combo_ = nullptr;
     QLabel* result_ = nullptr;
+};
+
+// ============================================================
+//  成绩可视化（教师 / 管理员共用；学生端不挂载）
+//  admin_mode=true：可选"全校"或任意班级；teacher 模式只能选自己的班
+// ============================================================
+class ScoreChartTab : public RefreshableTab {
+public:
+    ScoreChartTab(GradeSystem& sys, const std::string& teacher_id, bool admin_mode,
+                  QWidget* parent = nullptr);
+    void refresh() override;
+private:
+    void reload_exams();
+    void reload_subjects();
+    void recompute();
+    GradeSystem& sys_;
+    std::string teacher_id_;
+    bool admin_mode_;
+    QComboBox* class_combo_ = nullptr;
+    QComboBox* exam_combo_ = nullptr;
+    QComboBox* subject_combo_ = nullptr;
+    QLabel* summary_ = nullptr;
+    BarChartWidget* bar_ = nullptr;
+    PieChartWidget* pie_ = nullptr;
+    BarChartWidget* hist_ = nullptr;
 };
 
 // ============================================================
