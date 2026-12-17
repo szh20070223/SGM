@@ -55,9 +55,13 @@ MainWindow::MainWindow(GradeSystem& sys, User& user, QWidget* parent)
             tabs->addTab(new AdminAccountsTab(sys_, adm->acc.id), QStringLiteral("账号管理"));
             tabs->addTab(new AdminClassTab(sys_, adm->acc.id), QStringLiteral("班级管理"));
             tabs->addTab(new AdminSubjectTab(sys_, adm->acc.id), QStringLiteral("科目管理"));
+            tabs->addTab(new AdminScoresTab(sys_, adm->acc.id), QStringLiteral("成绩管理"));
             tabs->addTab(new ScoreChartTab(sys_, "", true), QStringLiteral("成绩可视化"));
             tabs->addTab(new AdminLogTab(sys_, adm->acc.id), QStringLiteral("审计日志"));
-            tabs->addTab(new AdminImportTab(sys_), QStringLiteral("导入导出"));
+            tabs->addTab(new AdminImportTab(sys_, adm->acc.id), QStringLiteral("导入导出"));
+            tabs->addTab(new AdminBackupTab(sys_, adm->acc.id), QStringLiteral("备份恢复"));
+            tabs->addTab(new ChangePasswordTab(sys_, Role::Admin, adm->acc.id),
+                         QStringLiteral("修改密码"));
             break;
         }
     }

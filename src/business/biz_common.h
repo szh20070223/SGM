@@ -18,9 +18,8 @@
 // 数据里出现过的班级 id（按首次出现顺序，去重）
 std::vector<std::string> class_ids_of(const GradeSystem& sys);
 
-// 某个老师能操作的班级：
-//   - teach_class_ids 非空 -> 直接用它
-//   - 为空（还没配置）      -> 放开为该老师的全部班级；再没有就返回空
+// 某个老师能操作的班级：严格只认管理员分配的 teach_class_ids；
+// 为空表示还没分配（菜单会提示"请联系管理员分配"），不再回退到全部班级，避免越权。
 std::vector<std::string> classes_for_teacher(const GradeSystem& sys, const Teacher& t);
 
 // 某班全部学生；class_id 为空时返回全校学生

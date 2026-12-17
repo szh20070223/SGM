@@ -240,10 +240,15 @@ void StudentMenu::export_scores() {
     }
 
     std::string path;
-    if (export_student_report(stu_, exam_filter, subject_filter, path))
+    if (export_student_report(stu_, exam_filter, subject_filter, path)) {
         std::cout << "\n导出成功: " << path << '\n';
-    else
+        // 需求要求记录"所有用户的数据导出行为"
+        sys_.append_log(stu_.acc.id, "学生", "export_scores",
+                        "导出个人成绩报表：" + path);
+        sys_.save();
+    } else {
         std::cout << "\n导出失败：没有可写的数据，或文件无法创建。\n";
+    }
     pause();
 }
 

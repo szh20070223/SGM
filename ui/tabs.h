@@ -195,6 +195,7 @@ public:
 private:
     void reload_exams();
     void do_export();
+    void export_extra(int kind);
     GradeSystem& sys_;
     std::string teacher_id_;
     QComboBox* class_combo_ = nullptr;
@@ -253,6 +254,12 @@ private:
     void reset_password(Role role);
     void toggle_disabled(Role role);
     void unlock_account(Role role);
+    // 批量操作（学生 / 教师）
+    void batch_toggle_selected(Role role);
+    void batch_remove_selected(Role role);
+    void batch_reset_selected(Role role);
+    void batch_reset_all();
+    void batch_add_teachers();
     GradeSystem& sys_;
     std::string admin_id_;
     QTableWidget* stu_table_ = nullptr;
@@ -298,13 +305,16 @@ private:
 // 导入导出页：接入 C 的 DataImporter / DataExporter（include/extra/import_export.h）
 class AdminImportTab : public RefreshableTab {
 public:
-    explicit AdminImportTab(GradeSystem& sys, QWidget* parent = nullptr);
+    explicit AdminImportTab(GradeSystem& sys, const std::string& admin_id = std::string(),
+                            QWidget* parent = nullptr);
     void refresh() override;
 private:
     void reload_exams();
     void do_import(bool scores, bool skip_bad);
-    void show_export(const std::string& path, bool ok, const std::string& error);
+    void show_export(const QString& action, const std::string& path, bool ok,
+                     const std::string& error);
     GradeSystem& sys_;
+    std::string admin_id_;
     QComboBox* class_combo_ = nullptr;
     QComboBox* exam_combo_ = nullptr;
     QComboBox* kind_combo_ = nullptr;
@@ -312,6 +322,46 @@ private:
     QComboBox* order_combo_ = nullptr;
     QLabel* result_ = nullptr;
     QPlainTextEdit* report_ = nullptr;
+};
+
+// 管理员 · 成绩管理：按学生查询/录入/修改成绩 + 按班级查看成绩单
+class AdminScoresTab : public RefreshableTab {
+public:
+    AdminScoresTab(GradeSystem& sys, const std::string& admin_id, QWidget* parent = nullptr);
+    void refresh() override;
+private:
+    void reload_students();
+    void reload_exam_choices();
+    void reload_student_records();
+    void save_score();
+    void sheet_refresh();
+    GradeSystem& sys_;
+    std::string admin_id_;
+    QComboBox* stu_class_combo_ = nullptr;
+    QComboBox* stu_combo_ = nullptr;
+    QTableWidget* stu_table_ = nullptr;
+    QComboBox* exam_combo_ = nullptr;
+    QComboBox* subject_combo_ = nullptr;
+    QDoubleSpinBox* score_ = nullptr;
+    QLabel* msg_ = nullptr;
+    QComboBox* sheet_class_combo_ = nullptr;
+    QComboBox* sheet_exam_combo_ = nullptr;
+    QPlainTextEdit* sheet_view_ = nullptr;
+};
+
+// 管理员 · 数据备份与恢复（接入 C 的 BackupManager）
+class AdminBackupTab : public RefreshableTab {
+public:
+    AdminBackupTab(GradeSystem& sys, const std::string& admin_id, QWidget* parent = nullptr);
+    void refresh() override;
+private:
+    void create_backup();
+    void restore_selected();
+    GradeSystem& sys_;
+    std::string admin_id_;
+    QListWidget* list_ = nullptr;
+    QLabel* status_ = nullptr;
+    std::vector<std::string> backup_paths_;
 };
 
 #endif // UI_TABS_H

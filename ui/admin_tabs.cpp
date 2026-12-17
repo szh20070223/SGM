@@ -2,6 +2,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -20,8 +21,11 @@
 
 #include <algorithm>
 #include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 
+#include "extra/backup.h"
 #include "extra/import_export.h"
 #include "extra/security.h"
 #include "tabs.h"
@@ -38,6 +42,17 @@ std::string selected_id(const QTableWidget* t) {
     if (row < 0) return {};
     if (const QTableWidgetItem* item = t->item(row, 0)) return item->text().toStdString();
     return {};
+}
+
+// 多选行（批量操作）的账号 id 列表
+std::vector<std::string> selected_ids(const QTableWidget* t) {
+    std::vector<std::string> ids;
+    if (t == nullptr || t->selectionModel() == nullptr) return ids;
+    for (int r = 0; r < t->rowCount(); ++r) {
+        if (!t->selectionModel()->isRowSelected(r, QModelIndex())) continue;
+        if (const QTableWidgetItem* item = t->item(r, 0)) ids.push_back(item->text().toStdString());
+    }
+    return ids;
 }
 
 // 简易多字段对话框：若干行文本 / 下拉 + 确定 / 取消
@@ -103,6 +118,7 @@ AdminAccountsTab::AdminAccountsTab(GradeSystem& sys, const std::string& admin_id
     // ---- 学生 ----
     auto* stu_page = new QWidget(this);
     stu_table_ = make_table({"学号", "姓名", "性别", "年级", "班级", "电话", "状态"}, stu_page);
+    stu_table_->setSelectionMode(QAbstractItemView::ExtendedSelection);   // 支持多选做批量操作
     auto* stu_btns = new QHBoxLayout;
     auto* b_new_s = new QPushButton(QStringLiteral("新建学生"), this);
     auto* b_edit_s = new QPushButton(QStringLiteral("编辑资料"), this);
@@ -115,8 +131,19 @@ AdminAccountsTab::AdminAccountsTab(GradeSystem& sys, const std::string& admin_id
     stu_btns->addWidget(b_pwd_s); stu_btns->addWidget(b_dis_s); stu_btns->addWidget(b_unlock_s);
     stu_btns->addWidget(b_del_s);
     stu_btns->addStretch();
+
+    auto* stu_batch = new QHBoxLayout;
+    auto* b_bdis_s = new QPushButton(QStringLiteral("批量禁用/启用"), this);
+    auto* b_bpwd_s = new QPushButton(QStringLiteral("批量重置密码"), this);
+    auto* b_bdel_s = new QPushButton(QStringLiteral("批量删除"), this);
+    stu_batch->addWidget(b_bdis_s);
+    stu_batch->addWidget(b_bpwd_s);
+    stu_batch->addWidget(b_bdel_s);
+    stu_batch->addStretch();
+
     auto* stu_layout = new QVBoxLayout(stu_page);
     stu_layout->addLayout(stu_btns);
+    stu_layout->addLayout(stu_batch);
     stu_layout->addWidget(stu_table_, 1);
 
     connect(b_new_s, &QPushButton::clicked, this, [this] { add_student(); });
@@ -126,10 +153,14 @@ AdminAccountsTab::AdminAccountsTab(GradeSystem& sys, const std::string& admin_id
     connect(b_dis_s, &QPushButton::clicked, this, [this] { toggle_disabled(Role::Student); });
     connect(b_unlock_s, &QPushButton::clicked, this, [this] { unlock_account(Role::Student); });
     connect(b_del_s, &QPushButton::clicked, this, [this] { remove_student(); });
+    connect(b_bdis_s, &QPushButton::clicked, this, [this] { batch_toggle_selected(Role::Student); });
+    connect(b_bpwd_s, &QPushButton::clicked, this, [this] { batch_reset_selected(Role::Student); });
+    connect(b_bdel_s, &QPushButton::clicked, this, [this] { batch_remove_selected(Role::Student); });
 
     // ---- 教师 ----
     auto* tch_page = new QWidget(this);
     tch_table_ = make_table({"工号", "姓名", "任教班级", "任教科目", "状态"}, tch_page);
+    tch_table_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     auto* tch_btns = new QHBoxLayout;
     auto* b_new_t = new QPushButton(QStringLiteral("新建教师"), this);
     auto* b_edit_t = new QPushButton(QStringLiteral("编辑姓名"), this);
@@ -142,8 +173,21 @@ AdminAccountsTab::AdminAccountsTab(GradeSystem& sys, const std::string& admin_id
     tch_btns->addWidget(b_new_t); tch_btns->addWidget(b_edit_t); tch_btns->addWidget(b_subj_t);
     tch_btns->addWidget(b_cls_t); tch_btns->addWidget(b_pwd_t); tch_btns->addWidget(b_dis_t);
     tch_btns->addWidget(b_unlock_t); tch_btns->addWidget(b_del_t); tch_btns->addStretch();
+
+    auto* tch_batch = new QHBoxLayout;
+    auto* b_bnew_t = new QPushButton(QStringLiteral("批量新建教师…"), this);
+    auto* b_bdis_t = new QPushButton(QStringLiteral("批量禁用/启用"), this);
+    auto* b_bpwd_t = new QPushButton(QStringLiteral("批量重置密码"), this);
+    auto* b_bdel_t = new QPushButton(QStringLiteral("批量删除"), this);
+    tch_batch->addWidget(b_bnew_t);
+    tch_batch->addWidget(b_bdis_t);
+    tch_batch->addWidget(b_bpwd_t);
+    tch_batch->addWidget(b_bdel_t);
+    tch_batch->addStretch();
+
     auto* tch_layout = new QVBoxLayout(tch_page);
     tch_layout->addLayout(tch_btns);
+    tch_layout->addLayout(tch_batch);
     tch_layout->addWidget(tch_table_, 1);
 
     connect(b_new_t, &QPushButton::clicked, this, [this] { add_teacher(); });
@@ -154,6 +198,10 @@ AdminAccountsTab::AdminAccountsTab(GradeSystem& sys, const std::string& admin_id
     connect(b_dis_t, &QPushButton::clicked, this, [this] { toggle_disabled(Role::Teacher); });
     connect(b_unlock_t, &QPushButton::clicked, this, [this] { unlock_account(Role::Teacher); });
     connect(b_del_t, &QPushButton::clicked, this, [this] { remove_teacher(); });
+    connect(b_bnew_t, &QPushButton::clicked, this, [this] { batch_add_teachers(); });
+    connect(b_bdis_t, &QPushButton::clicked, this, [this] { batch_toggle_selected(Role::Teacher); });
+    connect(b_bpwd_t, &QPushButton::clicked, this, [this] { batch_reset_selected(Role::Teacher); });
+    connect(b_bdel_t, &QPushButton::clicked, this, [this] { batch_remove_selected(Role::Teacher); });
 
     // ---- 管理员 ----
     auto* adm_page = new QWidget(this);
@@ -181,8 +229,15 @@ AdminAccountsTab::AdminAccountsTab(GradeSystem& sys, const std::string& admin_id
     inner_->addTab(tch_page, QStringLiteral("教师"));
     inner_->addTab(adm_page, QStringLiteral("管理员"));
 
+    auto* top = new QHBoxLayout;
+    auto* b_reset_all = new QPushButton(QStringLiteral("批量重置密码（按范围）…"), this);
+    top->addWidget(b_reset_all);
+    top->addStretch();
+
     auto* layout = new QVBoxLayout(this);
+    layout->addLayout(top);
     layout->addWidget(inner_, 1);
+    connect(b_reset_all, &QPushButton::clicked, this, [this] { batch_reset_all(); });
     refresh();
 }
 
@@ -529,6 +584,202 @@ void AdminAccountsTab::unlock_account(Role role) {
     refresh();
 }
 
+// ---- 批量账号操作（学生 / 教师，多选行）----
+void AdminAccountsTab::batch_toggle_selected(Role role) {
+    QTableWidget* table = role == Role::Student ? stu_table_ : tch_table_;
+    const std::vector<std::string> ids = selected_ids(table);
+    if (ids.empty()) {
+        QMessageBox::information(this, QStringLiteral("提示"),
+                                 QStringLiteral("请先按住 Ctrl / Shift 多选要操作的账号。"));
+        return;
+    }
+    bool ok = false;
+    const QString op = QInputDialog::getItem(this, QStringLiteral("批量禁用/启用"),
+                                             QStringLiteral("操作："),
+                                             {QStringLiteral("禁用"), QStringLiteral("启用")},
+                                             0, false, &ok);
+    if (!ok) return;
+    const bool disable = (op == QStringLiteral("禁用"));
+    int n = 0;
+    for (const auto& id : ids)
+        if (sys_.set_disabled(role, id, disable)) ++n;
+    log_admin(sys_, admin_id_, disable ? "batch_disable" : "batch_enable",
+              std::string(disable ? "批量禁用" : "批量启用") +
+                  (role == Role::Student ? "学生账号 " : "教师账号 ") + std::to_string(n) + " 个");
+    sys_.save();
+    QMessageBox::information(this, QStringLiteral("完成"),
+                             QStringLiteral("已%1 %2 个账号。")
+                                 .arg(disable ? QStringLiteral("禁用") : QStringLiteral("启用"))
+                                 .arg(n));
+    refresh();
+}
+
+void AdminAccountsTab::batch_remove_selected(Role role) {
+    QTableWidget* table = role == Role::Student ? stu_table_ : tch_table_;
+    const std::vector<std::string> ids = selected_ids(table);
+    if (ids.empty()) {
+        QMessageBox::information(this, QStringLiteral("提示"),
+                                 QStringLiteral("请先按住 Ctrl / Shift 多选要操作的账号。"));
+        return;
+    }
+    if (QMessageBox::question(this, QStringLiteral("确认批量删除"),
+                              QStringLiteral("确定删除选中的 %1 个%2账号吗？此操作不可恢复。")
+                                  .arg(ids.size())
+                                  .arg(role == Role::Student ? QStringLiteral("学生")
+                                                             : QStringLiteral("教师")),
+                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+        return;
+    int n = 0;
+    for (const auto& id : ids) {
+        const bool removed = role == Role::Student ? sys_.remove_student(id)
+                                                   : sys_.remove_teacher(id);
+        if (removed) ++n;
+    }
+    log_admin(sys_, admin_id_, "batch_remove",
+              std::string(role == Role::Student ? "批量删除学生账号 " : "批量删除教师账号 ") +
+                  std::to_string(n) + " 个");
+    sys_.save();
+    QMessageBox::information(this, QStringLiteral("完成"), QStringLiteral("已删除 %1 个账号。").arg(n));
+    refresh();
+}
+
+void AdminAccountsTab::batch_reset_selected(Role role) {
+    QTableWidget* table = role == Role::Student ? stu_table_ : tch_table_;
+    const std::vector<std::string> ids = selected_ids(table);
+    if (ids.empty()) {
+        QMessageBox::information(this, QStringLiteral("提示"),
+                                 QStringLiteral("请先按住 Ctrl / Shift 多选要操作的账号。"));
+        return;
+    }
+    bool ok = false;
+    const QString pwd = QInputDialog::getText(this, QStringLiteral("批量重置密码"),
+                                              QStringLiteral("选中账号的新密码（≥8 位，含字母和数字）："),
+                                              QLineEdit::Password, QString(), &ok);
+    if (!ok) return;
+    const std::string policy = extra::PasswordPolicy::validate(ss(pwd));
+    if (!policy.empty()) {
+        QMessageBox::information(this, QStringLiteral("密码不符合要求"), qs(policy));
+        return;
+    }
+    int n = 0;
+    for (const auto& id : ids)
+        if (sys_.reset_password(role, id, ss(pwd))) ++n;
+    log_admin(sys_, admin_id_, "batch_reset_passwords",
+              std::string(role == Role::Student ? "批量重置学生密码 " : "批量重置教师密码 ") +
+                  std::to_string(n) + " 个账号");
+    sys_.save();
+    QMessageBox::information(this, QStringLiteral("完成"),
+                             QStringLiteral("已重置 %1 个账号的密码。").arg(n));
+    refresh();
+}
+
+void AdminAccountsTab::batch_reset_all() {
+    bool ok = false;
+    const QString scope = QInputDialog::getItem(
+        this, QStringLiteral("批量重置密码"), QStringLiteral("范围："),
+        {QStringLiteral("全部学生"), QStringLiteral("全部教师"), QStringLiteral("全部管理员"),
+         QStringLiteral("全部用户")},
+        0, false, &ok);
+    if (!ok) return;
+    const QString pwd = QInputDialog::getText(this, QStringLiteral("批量重置密码"),
+                                              QStringLiteral("新密码（≥8 位，含字母和数字）："),
+                                              QLineEdit::Password, QString(), &ok);
+    if (!ok) return;
+    const std::string policy = extra::PasswordPolicy::validate(ss(pwd));
+    if (!policy.empty()) {
+        QMessageBox::information(this, QStringLiteral("密码不符合要求"), qs(policy));
+        return;
+    }
+    std::vector<std::pair<Role, std::string>> targets;
+    const bool all_stu = (scope == QStringLiteral("全部学生") || scope == QStringLiteral("全部用户"));
+    const bool all_tch = (scope == QStringLiteral("全部教师") || scope == QStringLiteral("全部用户"));
+    const bool all_adm = (scope == QStringLiteral("全部管理员") || scope == QStringLiteral("全部用户"));
+    if (all_stu)
+        for (const auto& s : sys_.all_students())
+            if (s) targets.emplace_back(Role::Student, s->acc.id);
+    if (all_tch)
+        for (const auto& t : sys_.all_teachers())
+            if (t) targets.emplace_back(Role::Teacher, t->acc.id);
+    if (all_adm)
+        for (const auto& a : sys_.all_admins())
+            if (a) targets.emplace_back(Role::Admin, a->acc.id);
+    if (targets.empty()) {
+        QMessageBox::information(this, QStringLiteral("提示"), QStringLiteral("该范围内没有账号。"));
+        return;
+    }
+    if (QMessageBox::question(this, QStringLiteral("确认批量重置"),
+                              QStringLiteral("将为「%1」共 %2 个账号重置密码，继续？")
+                                  .arg(scope)
+                                  .arg(targets.size()),
+                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+        return;
+    int n = 0;
+    for (const auto& target : targets)
+        if (sys_.reset_password(target.first, target.second, ss(pwd))) ++n;
+    log_admin(sys_, admin_id_, "batch_reset_passwords",
+              "批量重置密码（" + ss(scope) + "）：" + std::to_string(n) + " 个账号");
+    sys_.save();
+    QMessageBox::information(this, QStringLiteral("完成"),
+                             QStringLiteral("已重置 %1 个账号的密码。").arg(n));
+    refresh();
+}
+
+void AdminAccountsTab::batch_add_teachers() {
+    bool ok = false;
+    const QString text = QInputDialog::getMultiLineText(
+        this, QStringLiteral("批量新建教师"),
+        QStringLiteral("每行一个：工号,姓名,初始密码[,任教科目(用 / 分隔)]\n"
+                       "可用 # 注释；任教班级请在列表里选中后用【任教班级】分配。"),
+        QString(), &ok);
+    if (!ok || text.trimmed().isEmpty()) return;
+    int added = 0;
+    int failed = 0;
+    QStringList errors;
+    for (const QString& raw : text.split('\n')) {
+        const QString line = raw.trimmed();
+        if (line.isEmpty() || line.startsWith('#') ) continue;
+        const QStringList cells = line.split(',');
+        if (cells.size() < 3) {
+            ++failed;
+            errors << QStringLiteral("列数不足：") + line;
+            continue;
+        }
+        const std::string id = ss(cells[0].trimmed());
+        const std::string name = ss(cells[1].trimmed());
+        const std::string pwd = ss(cells[2].trimmed());
+        const std::string policy = extra::PasswordPolicy::validate(pwd);
+        if (!policy.empty()) {
+            ++failed;
+            errors << QStringLiteral("密码不合格（%1）：%2").arg(qs(policy), line);
+            continue;
+        }
+        auto t = std::make_unique<Teacher>();
+        t->acc.id = id;
+        t->acc.name = name;
+        t->acc.pwd = pwd;
+        if (cells.size() >= 4) {
+            const QStringList subs = cells[3].split('/', Qt::SkipEmptyParts);
+            for (const QString& subj : subs)
+                if (!subj.trimmed().isEmpty()) t->subjects.push_back(ss(subj.trimmed()));
+        }
+        if (sys_.add_teacher(std::move(t))) ++added;
+        else {
+            ++failed;
+            errors << QStringLiteral("工号为空/重复或姓名非法：") + line;
+        }
+    }
+    if (added > 0) {
+        log_admin(sys_, admin_id_, "batch_create_teachers",
+                  "批量新建教师：" + std::to_string(added) + " 个");
+        sys_.save();
+    }
+    QString msg = QStringLiteral("批量新建完成：成功 %1 个，失败 %2 个。").arg(added).arg(failed);
+    if (!errors.isEmpty()) msg += QStringLiteral("\n") + errors.join(QStringLiteral("\n"));
+    if (added > 0) msg += QStringLiteral("\n提示：请到【任教班级】为教师分配班级，否则教师登录后看不到任何班级。");
+    QMessageBox::information(this, QStringLiteral("批量新建教师"), msg.left(2000));
+    reload_teachers();
+}
+
 // ============================================================
 //  管理员：班级
 // ============================================================
@@ -735,8 +986,8 @@ void AdminLogTab::refresh() {
 // ============================================================
 //  管理员：导入导出（接入 C 的 DataImporter / DataExporter）
 // ============================================================
-AdminImportTab::AdminImportTab(GradeSystem& sys, QWidget* parent)
-    : RefreshableTab(parent), sys_(sys) {
+AdminImportTab::AdminImportTab(GradeSystem& sys, const std::string& admin_id, QWidget* parent)
+    : RefreshableTab(parent), sys_(sys), admin_id_(admin_id) {
     auto* import_box = new QGroupBox(QStringLiteral("导入（TXT / CSV，UTF-8；列格式见导入模板）"), this);
     auto* import_layout = new QVBoxLayout(import_box);
     auto* import_top = new QHBoxLayout;
@@ -824,13 +1075,13 @@ AdminImportTab::AdminImportTab(GradeSystem& sys, QWidget* parent)
     connect(b_exp_stu, &QPushButton::clicked, this, [this] {
         const extra::DataExporter ex;
         const extra::ExportResult r = ex.export_students(sys_, combo_key(class_combo_));
-        show_export(r.path, r.ok, r.error);
+        show_export(QStringLiteral("export_students"), r.path, r.ok, r.error);
     });
     connect(b_exp_sco, &QPushButton::clicked, this, [this] {
         const extra::DataExporter ex;
         const extra::ExportResult r =
             ex.export_scores(sys_, combo_key(class_combo_), combo_key(exam_combo_));
-        show_export(r.path, r.ok, r.error);
+        show_export(QStringLiteral("export_scores"), r.path, r.ok, r.error);
     });
     connect(b_exp_rank, &QPushButton::clicked, this, [this] {
         const extra::DataExporter ex;
@@ -839,28 +1090,28 @@ AdminImportTab::AdminImportTab(GradeSystem& sys, QWidget* parent)
         const extra::ExportResult r =
             ex.export_ranking(sys_, combo_key(class_combo_), combo_key(exam_combo_), kind,
                               combo_key(subject_combo_), order_combo_->currentData().toInt() == 1);
-        show_export(r.path, r.ok, r.error);
+        show_export(QStringLiteral("export_ranking"), r.path, r.ok, r.error);
     });
     connect(b_exp_stats, &QPushButton::clicked, this, [this] {
         const extra::DataExporter ex;
         const extra::ExportResult r =
             ex.export_statistics(sys_, combo_key(class_combo_), combo_key(exam_combo_));
-        show_export(r.path, r.ok, r.error);
+        show_export(QStringLiteral("export_statistics"), r.path, r.ok, r.error);
     });
     connect(b_exp_logs, &QPushButton::clicked, this, [this] {
         const extra::DataExporter ex;
         const extra::ExportResult r = ex.export_logs(sys_.logs(), "操作日志");
-        show_export(r.path, r.ok, r.error);
+        show_export(QStringLiteral("export_logs"), r.path, r.ok, r.error);
     });
     connect(b_tpl_stu, &QPushButton::clicked, this, [this] {
         const extra::DataExporter ex;
         const extra::ExportResult r = ex.write_student_template();
-        show_export(r.path, r.ok, r.error);
+        show_export(QStringLiteral("write_student_template"), r.path, r.ok, r.error);
     });
     connect(b_tpl_sco, &QPushButton::clicked, this, [this] {
         const extra::DataExporter ex;
         const extra::ExportResult r = ex.write_score_template();
-        show_export(r.path, r.ok, r.error);
+        show_export(QStringLiteral("write_score_template"), r.path, r.ok, r.error);
     });
     refresh();
 }
@@ -916,6 +1167,12 @@ void AdminImportTab::do_import(bool scores, bool skip_bad) {
     extra::DataImporter importer;
     const extra::ImportReport r = scores ? importer.import_scores(sys_, ss(path), skip_bad)
                                          : importer.import_students(sys_, ss(path), skip_bad);
+    if (!admin_id_.empty() && r.imported > 0) {
+        sys_.append_log(admin_id_, "管理员", scores ? "import_scores" : "import_students",
+                        std::string(scores ? "批量导入成绩：" : "批量导入学生：") + ss(path) +
+                            " → 写入 " + std::to_string(r.imported) + " 行");
+        sys_.save();
+    }
     report_->setPlainText(qs(r.summary()));
     result_->setText(r.ok() ? QStringLiteral("导入完成：写入 %1 行").arg(r.imported)
                             : QStringLiteral("导入未全部成功：写入 %1 行，坏行 %2 行")
@@ -924,7 +1181,347 @@ void AdminImportTab::do_import(bool scores, bool skip_bad) {
     refresh();
 }
 
-void AdminImportTab::show_export(const std::string& path, bool ok, const std::string& error) {
-    if (ok) result_->setText(QStringLiteral("导出成功：%1").arg(qs(path)));
-    else result_->setText(QStringLiteral("导出失败：%1").arg(qs(error)));
+void AdminImportTab::show_export(const QString& action, const std::string& path, bool ok,
+                                 const std::string& error) {
+    if (ok) {
+        result_->setText(QStringLiteral("导出成功：%1").arg(qs(path)));
+        if (!admin_id_.empty()) {
+            sys_.append_log(admin_id_, "管理员", ss(action), "导出：" + path);
+            sys_.save();
+        }
+    } else {
+        result_->setText(QStringLiteral("导出失败：%1").arg(qs(error)));
+    }
+}
+
+// ============================================================
+//  管理员 · 成绩管理（查询 / 录入 / 修改 + 班级成绩单）
+// ============================================================
+AdminScoresTab::AdminScoresTab(GradeSystem& sys, const std::string& admin_id, QWidget* parent)
+    : RefreshableTab(parent), sys_(sys), admin_id_(admin_id) {
+    auto* inner = new QTabWidget(this);
+
+    // ---- 学生成绩查询 / 录入 ----
+    auto* query_page = new QWidget(this);
+    auto* top = new QHBoxLayout;
+    stu_class_combo_ = new QComboBox(query_page);
+    stu_combo_ = new QComboBox(query_page);
+    top->addWidget(new QLabel(QStringLiteral("班级："), query_page));
+    top->addWidget(stu_class_combo_);
+    top->addWidget(new QLabel(QStringLiteral("学生："), query_page));
+    top->addWidget(stu_combo_);
+    top->addStretch();
+
+    stu_table_ = make_table({"考试", "日期", "科目", "分数"}, query_page);
+
+    auto* edit_row = new QHBoxLayout;
+    exam_combo_ = new QComboBox(query_page);
+    exam_combo_->setEditable(true);
+    subject_combo_ = new QComboBox(query_page);
+    subject_combo_->setEditable(true);
+    score_ = new QDoubleSpinBox(query_page);
+    score_->setRange(0.0, 100.0);
+    score_->setDecimals(1);
+    score_->setSingleStep(1.0);
+    score_->setSuffix(QStringLiteral(" 分"));
+    auto* b_save = new QPushButton(QStringLiteral("录入 / 修改成绩"), query_page);
+    edit_row->addWidget(new QLabel(QStringLiteral("考试："), query_page));
+    edit_row->addWidget(exam_combo_);
+    edit_row->addWidget(new QLabel(QStringLiteral("科目："), query_page));
+    edit_row->addWidget(subject_combo_);
+    edit_row->addWidget(new QLabel(QStringLiteral("分数："), query_page));
+    edit_row->addWidget(score_);
+    edit_row->addWidget(b_save);
+    edit_row->addStretch();
+
+    msg_ = new QLabel(query_page);
+    msg_->setWordWrap(true);
+
+    auto* query_layout = new QVBoxLayout(query_page);
+    query_layout->addLayout(top);
+    query_layout->addWidget(stu_table_, 1);
+    query_layout->addLayout(edit_row);
+    query_layout->addWidget(msg_);
+
+    // ---- 班级成绩单 ----
+    auto* sheet_page = new QWidget(this);
+    auto* sheet_top = new QHBoxLayout;
+    sheet_class_combo_ = new QComboBox(sheet_page);
+    sheet_exam_combo_ = new QComboBox(sheet_page);
+    auto* b_sheet_refresh = new QPushButton(QStringLiteral("刷新"), sheet_page);
+    sheet_top->addWidget(new QLabel(QStringLiteral("班级："), sheet_page));
+    sheet_top->addWidget(sheet_class_combo_);
+    sheet_top->addWidget(new QLabel(QStringLiteral("考试："), sheet_page));
+    sheet_top->addWidget(sheet_exam_combo_);
+    sheet_top->addWidget(b_sheet_refresh);
+    sheet_top->addStretch();
+    sheet_view_ = new QPlainTextEdit(sheet_page);
+    sheet_view_->setReadOnly(true);
+    auto* sheet_layout = new QVBoxLayout(sheet_page);
+    sheet_layout->addLayout(sheet_top);
+    sheet_layout->addWidget(sheet_view_, 1);
+
+    inner->addTab(query_page, QStringLiteral("学生成绩 / 录入"));
+    inner->addTab(sheet_page, QStringLiteral("班级成绩单"));
+    auto* layout = new QVBoxLayout(this);
+    layout->addWidget(inner, 1);
+
+    connect(stu_class_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this](int) {
+                reload_students();
+                reload_student_records();
+            });
+    connect(stu_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this](int) { reload_student_records(); });
+    connect(b_save, &QPushButton::clicked, this, [this] { save_score(); });
+    connect(sheet_class_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this](int) { refresh(); });
+    connect(sheet_exam_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this](int) { sheet_refresh(); });
+    connect(b_sheet_refresh, &QPushButton::clicked, this, [this] { sheet_refresh(); });
+    refresh();
+}
+
+void AdminScoresTab::refresh() {
+    const std::string keep_q_cls = combo_key(stu_class_combo_);
+    const std::string keep_s_cls = combo_key(sheet_class_combo_);
+    const std::string keep_s_exam = combo_key(sheet_exam_combo_);
+    {
+        QSignalBlocker b1(stu_class_combo_);
+        QSignalBlocker b2(sheet_class_combo_);
+        stu_class_combo_->clear();
+        sheet_class_combo_->clear();
+        for (const auto& c : sys_.classes()) {
+            const QString label = qs(class_label(sys_, c.class_id));
+            stu_class_combo_->addItem(label, qs(c.class_id));
+            sheet_class_combo_->addItem(label, qs(c.class_id));
+        }
+        int i = stu_class_combo_->findData(qs(keep_q_cls));
+        stu_class_combo_->setCurrentIndex(i >= 0 ? i : (stu_class_combo_->count() > 0 ? 0 : -1));
+        i = sheet_class_combo_->findData(qs(keep_s_cls));
+        sheet_class_combo_->setCurrentIndex(i >= 0 ? i : (sheet_class_combo_->count() > 0 ? 0 : -1));
+    }
+    reload_students();
+    reload_student_records();
+    {
+        const std::vector<Student*> sts = students_in_class(sys_, combo_key(sheet_class_combo_));
+        QSignalBlocker blocker(sheet_exam_combo_);
+        sheet_exam_combo_->clear();
+        for (const auto& name : collect_exam_names(sts))
+            sheet_exam_combo_->addItem(qs(name), qs(name));
+        const int i = sheet_exam_combo_->findData(qs(keep_s_exam));
+        sheet_exam_combo_->setCurrentIndex(i >= 0 ? i : (sheet_exam_combo_->count() > 0 ? 0 : -1));
+    }
+    sheet_refresh();
+}
+
+void AdminScoresTab::reload_students() {
+    const std::string keep = combo_key(stu_combo_);
+    const std::vector<Student*> sts = students_in_class(sys_, combo_key(stu_class_combo_));
+    QSignalBlocker blocker(stu_combo_);
+    stu_combo_->clear();
+    for (const Student* s : sts)
+        stu_combo_->addItem(qs(s->acc.id) + QStringLiteral("  ") + qs(s->acc.name), qs(s->acc.id));
+    const int idx = stu_combo_->findData(qs(keep));
+    stu_combo_->setCurrentIndex(idx >= 0 ? idx : (stu_combo_->count() > 0 ? 0 : -1));
+}
+
+void AdminScoresTab::reload_exam_choices() {
+    const std::string cid = combo_key(stu_class_combo_);
+    const std::vector<Student*> sts = students_in_class(sys_, cid);
+    const std::vector<std::string> exams = collect_exam_names(sts);
+
+    const std::string keep_exam = exam_combo_->currentText().toStdString();
+    {
+        QSignalBlocker blocker(exam_combo_);
+        exam_combo_->clear();
+        for (const auto& name : exams) exam_combo_->addItem(qs(name), qs(name));
+        const int idx = exam_combo_->findText(qs(keep_exam));
+        if (idx >= 0) exam_combo_->setCurrentIndex(idx);
+        else if (exam_combo_->count() > 0) exam_combo_->setCurrentIndex(0);
+        else if (!keep_exam.empty()) exam_combo_->setCurrentText(qs(keep_exam));
+    }
+
+    const std::string exam = exam_combo_->currentText().toStdString();
+    std::vector<std::string> subjects = sys_.subjects();
+    for (const auto& s : subjects_in_exam(sts, exam))
+        if (std::find(subjects.begin(), subjects.end(), s) == subjects.end())
+            subjects.push_back(s);
+    const std::string keep_subject = subject_combo_->currentText().toStdString();
+    {
+        QSignalBlocker blocker(subject_combo_);
+        subject_combo_->clear();
+        for (const auto& s : subjects) subject_combo_->addItem(qs(s), qs(s));
+        const int idx = subject_combo_->findText(qs(keep_subject));
+        if (idx >= 0) subject_combo_->setCurrentIndex(idx);
+        else if (subject_combo_->count() > 0) subject_combo_->setCurrentIndex(0);
+        else if (!keep_subject.empty()) subject_combo_->setCurrentText(qs(keep_subject));
+    }
+}
+
+void AdminScoresTab::reload_student_records() {
+    const std::string sid = combo_key(stu_combo_);
+    const Student* s = sys_.find_student(sid);
+    stu_table_->setRowCount(0);
+    if (s != nullptr) {
+        int row = 0;
+        for (const auto& exam : s->grades) {
+            for (const auto& g : exam.grades) {
+                stu_table_->insertRow(row);
+                set_cell(stu_table_, row, 0, qs(exam.exam_name));
+                set_cell(stu_table_, row, 1, qs(exam.date));
+                set_cell(stu_table_, row, 2, qs(g.subject));
+                set_cell(stu_table_, row, 3, qfmt(g.score));
+                ++row;
+            }
+        }
+    }
+    reload_exam_choices();
+    if (s == nullptr)
+        msg_->setText(sid.empty() ? QStringLiteral("该班级还没有学生。") : QString());
+    else if (s->grades.empty())
+        msg_->setText(QStringLiteral("该学生还没有成绩记录，可在下方选择考试/科目录入。"));
+    else
+        msg_->setText(QString());
+}
+
+void AdminScoresTab::save_score() {
+    const std::string sid = combo_key(stu_combo_);
+    const QString exam = exam_combo_->currentText().trimmed();
+    const QString subject = subject_combo_->currentText().trimmed();
+    if (sid.empty()) { msg_->setText(QStringLiteral("请先选择学生。")); return; }
+    if (exam.isEmpty() || subject.isEmpty()) {
+        msg_->setText(QStringLiteral("考试名称和科目不能为空。"));
+        return;
+    }
+    if (sys_.set_score(sid, ss(exam), ss(subject), score_->value())) {
+        log_admin(sys_, admin_id_, "set_score",
+                  "录入/修改成绩：" + sid + " ｜ " + ss(exam) + " ｜ " + ss(subject) +
+                      " = " + qfmt(score_->value()).toStdString());
+        sys_.save();
+        msg_->setText(QStringLiteral("已保存：%1 ｜ %2 ｜ %3 = %4")
+                          .arg(qs(sid), exam, subject, qfmt(score_->value())));
+        reload_student_records();
+    } else {
+        msg_->setText(QStringLiteral("保存失败（学生不存在或分数不合法）。"));
+    }
+}
+
+void AdminScoresTab::sheet_refresh() {
+    const std::string cid = combo_key(sheet_class_combo_);
+    const std::string exam = combo_key(sheet_exam_combo_);
+    if (cid.empty()) {
+        sheet_view_->setPlainText(QStringLiteral("还没有班级。"));
+        return;
+    }
+    if (exam.empty()) {
+        sheet_view_->setPlainText(QStringLiteral("该班级还没有考试数据。"));
+        return;
+    }
+    sheet_view_->setPlainText(qs(extra::DataExporter::score_sheet_report(sys_, cid, exam)));
+}
+
+// ============================================================
+//  管理员 · 数据备份与恢复（接入 C 的 BackupManager）
+// ============================================================
+AdminBackupTab::AdminBackupTab(GradeSystem& sys, const std::string& admin_id, QWidget* parent)
+    : RefreshableTab(parent), sys_(sys), admin_id_(admin_id) {
+    auto* info = new QLabel(
+        QStringLiteral("备份会把 data/ 下所有 JSON 复制到 backups/<时间戳>/；"
+                       "恢复前会自动再做一份 pre_restore 安全备份，恢复后需要重新登录。"),
+        this);
+    info->setWordWrap(true);
+
+    auto* top = new QHBoxLayout;
+    auto* b_create = new QPushButton(QStringLiteral("创建备份"), this);
+    auto* b_refresh = new QPushButton(QStringLiteral("刷新"), this);
+    auto* b_restore = new QPushButton(QStringLiteral("恢复选中的备份"), this);
+    top->addWidget(b_create);
+    top->addWidget(b_refresh);
+    top->addWidget(b_restore);
+    top->addStretch();
+
+    list_ = new QListWidget(this);
+    status_ = new QLabel(this);
+    status_->setWordWrap(true);
+
+    auto* layout = new QVBoxLayout(this);
+    layout->addWidget(info);
+    layout->addLayout(top);
+    layout->addWidget(list_, 1);
+    layout->addWidget(status_);
+
+    connect(b_create, &QPushButton::clicked, this, [this] { create_backup(); });
+    connect(b_refresh, &QPushButton::clicked, this, [this] { refresh(); });
+    connect(b_restore, &QPushButton::clicked, this, [this] { restore_selected(); });
+    refresh();
+}
+
+void AdminBackupTab::refresh() {
+    extra::BackupManager backup;
+    const std::vector<extra::BackupInfo> backups = backup.list_backups();
+    list_->clear();
+    backup_paths_.clear();
+    for (const auto& b : backups) {
+        list_->addItem(QStringLiteral("%1    （%2 个文件, %3 KB）")
+                           .arg(qs(b.name))
+                           .arg(b.json_files)
+                           .arg((b.bytes + 1023) / 1024));
+        backup_paths_.push_back(b.path);
+    }
+    status_->setText(QStringLiteral("共 %1 个备份（目录：%2）")
+                         .arg(backups.size())
+                         .arg(qs(backup.backup_root())));
+}
+
+void AdminBackupTab::create_backup() {
+    extra::BackupManager backup;
+    std::string error;
+    const std::string path = backup.create_backup(sys_, error);
+    if (path.empty()) {
+        QMessageBox::warning(this, QStringLiteral("创建备份失败"),
+                             qs(error.empty() ? std::string("未知错误") : error));
+        return;
+    }
+    log_admin(sys_, admin_id_, "backup_data", "创建备份：" + path);
+    sys_.save();
+    QMessageBox::information(this, QStringLiteral("备份成功"),
+                             QStringLiteral("已创建备份：\n%1").arg(qs(path)));
+    refresh();
+}
+
+void AdminBackupTab::restore_selected() {
+    const int row = list_->currentRow();
+    if (row < 0 || static_cast<std::size_t>(row) >= backup_paths_.size()) {
+        QMessageBox::information(this, QStringLiteral("提示"), QStringLiteral("请先选中一个备份。"));
+        return;
+    }
+    const std::string path = backup_paths_[static_cast<std::size_t>(row)];
+    if (QMessageBox::question(this, QStringLiteral("确认恢复"),
+                              QStringLiteral("将用备份覆盖当前数据：\n%1\n\n恢复后需要重新登录，确定继续？")
+                                  .arg(qs(path)),
+                              QMessageBox::Yes | QMessageBox::No,
+                              QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+    extra::BackupManager backup;
+    std::string error;
+    const std::string safety = backup.create_backup(sys_, error, "pre_restore");
+    if (safety.empty()) {
+        QMessageBox::warning(this, QStringLiteral("恢复已取消"),
+                             QStringLiteral("恢复前的安全备份创建失败，已取消。\n%1").arg(qs(error)));
+        return;
+    }
+    if (!backup.restore_backup(sys_, path, error)) {
+        QMessageBox::warning(this, QStringLiteral("恢复失败"), qs(error));
+        return;
+    }
+    // 恢复后内存里的用户对象全部重建，当前会话的 User* 已失效：
+    // 记录日志后立即关闭主窗口，让主循环回到登录界面。
+    sys_.append_log(admin_id_, "管理员", "restore_data",
+                    "从备份恢复：" + path + "（恢复前安全备份：" + safety + "）");
+    sys_.save();
+    QMessageBox::information(this, QStringLiteral("恢复成功"),
+                             QStringLiteral("数据已恢复，请重新登录。"));
+    if (QWidget* w = window()) w->close();
 }

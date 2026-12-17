@@ -416,10 +416,15 @@ void TeacherMenu::export_report() {
     if (exam.empty()) return;
 
     std::string path;
-    if (export_class_report(sys_, class_id, exam, path))
+    if (export_class_report(sys_, class_id, exam, path)) {
         std::cout << "\n导出成功: " << path << '\n';
-    else
+        // 需求要求记录"所有用户的数据导出行为"
+        sys_.append_log(tch_.acc.id, "教师", "export_report",
+                        "导出班级报表：" + class_label(sys_, class_id) + " / " + exam + " -> " + path);
+        sys_.save();
+    } else {
         std::cout << "\n导出失败：没有可写的数据，或文件无法创建。\n";
+    }
     pause();
 }
 

@@ -169,10 +169,13 @@ StudentExportTab::StudentExportTab(GradeSystem& sys, const std::string& stu_id,
             return;
         }
         std::string path;
-        if (export_student_report(*s, combo_key(exam_combo_), combo_key(subject_combo_), path))
+        if (export_student_report(*s, combo_key(exam_combo_), combo_key(subject_combo_), path)) {
             result_->setText(QStringLiteral("导出成功：%1").arg(qs(path)));
-        else
+            sys_.append_log(stu_id_, "学生", "export_scores", "导出个人成绩报表：" + path);
+            sys_.save();
+        } else {
             result_->setText(QStringLiteral("导出失败：没有可导出的数据，或文件无法创建。"));
+        }
     });
     refresh();
 }

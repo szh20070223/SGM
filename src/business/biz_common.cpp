@@ -24,8 +24,9 @@ std::vector<std::string> class_ids_of(const GradeSystem& sys) {
 }
 
 std::vector<std::string> classes_for_teacher(const GradeSystem& sys, const Teacher& t) {
-    if (!t.teach_class_ids.empty()) return t.teach_class_ids;
-    return class_ids_of(sys);
+    (void)sys;
+    // 权限边界：只允许访问管理员分配的任教班级；未分配时返回空（不再回退到全校班级）
+    return t.teach_class_ids;
 }
 
 std::vector<Student*> students_in_class(const GradeSystem& sys, const std::string& class_id) {

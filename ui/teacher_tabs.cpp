@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "export.h"
+#include "extra/import_export.h"
 #include "ranking.h"
 #include "stats.h"
 #include "tabs.h"
@@ -303,6 +304,10 @@ void TeacherScoreTab::save() {
         return;
     }
     if (sys_.set_score(stu_id, ss(exam), ss(subject), score_->value())) {
+        sys_.append_log(teacher_id_, "教师", "record_score",
+                        "录入/修改成绩：" + stu_id + " ｜ " + ss(exam) + " ｜ " + ss(subject) +
+                            " = " + qfmt(score_->value()).toStdString());
+        sys_.save();
         show_msg(message_, QStringLiteral("已保存：%1 ｜ %2 ｜ %3 = %4")
                               .arg(qs(stu_id), exam, subject, qfmt(score_->value())));
     } else {
@@ -424,15 +429,32 @@ TeacherExportTab::TeacherExportTab(GradeSystem& sys, const std::string& teacher_
     result_ = new QLabel(this);
     result_->setWordWrap(true);
 
+    // 需求书要求教师可分别导出：学生信息、全科成绩单、排名表、统计报表
+    auto* extra_row = new QHBoxLayout;
+    auto* b_stu = new QPushButton(QStringLiteral("导出学生名单"), this);
+    auto* b_scores = new QPushButton(QStringLiteral("导出成绩单"), this);
+    auto* b_rank = new QPushButton(QStringLiteral("导出排名表（总分降序）"), this);
+    auto* b_stats = new QPushButton(QStringLiteral("导出统计报表"), this);
+    extra_row->addWidget(b_stu);
+    extra_row->addWidget(b_scores);
+    extra_row->addWidget(b_rank);
+    extra_row->addWidget(b_stats);
+    extra_row->addStretch();
+
     auto* layout = new QVBoxLayout(this);
     layout->addLayout(form);
     layout->addWidget(button);
+    layout->addLayout(extra_row);
     layout->addWidget(result_);
     layout->addStretch();
 
     connect(class_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
             [this](int) { reload_exams(); });
     connect(button, &QPushButton::clicked, this, [this] { do_export(); });
+    connect(b_stu, &QPushButton::clicked, this, [this] { export_extra(0); });
+    connect(b_scores, &QPushButton::clicked, this, [this] { export_extra(1); });
+    connect(b_rank, &QPushButton::clicked, this, [this] { export_extra(2); });
+    connect(b_stats, &QPushButton::clicked, this, [this] { export_extra(3); });
     refresh();
 }
 
@@ -464,8 +486,59 @@ void TeacherExportTab::do_export() {
         return;
     }
     std::string path;
-    if (export_class_report(sys_, cid, exam, path))
+    if (export_class_report(sys_, cid, exam, path)) {
         result_->setText(QStringLiteral("导出成功：%1").arg(qs(path)));
-    else
+        sys_.append_log(teacher_id_, "教师", "export_report", "导出班级综合报表：" + path);
+        sys_.save();
+    } else {
         result_->setText(QStringLiteral("导出失败：没有可写入的数据，或文件无法创建。"));
+    }
+}
+
+void TeacherExportTab::export_extra(int kind) {
+    const std::string cid = combo_key(class_combo_);
+    const std::string exam = combo_key(exam_combo_);
+    const std::vector<Student*> sts = students_in_class(sys_, cid);
+    if (cid.empty() || sts.empty()) {
+        result_->setText(QStringLiteral("导出失败：请先选择有学生的班级。"));
+        return;
+    }
+    if (kind != 0 && exam.empty()) {
+        result_->setText(QStringLiteral("导出失败：该班还没有考试数据。"));
+        return;
+    }
+    const extra::DataExporter ex;
+    extra::ExportResult r;
+    const char* action = "";
+    const char* what = "";
+    switch (kind) {
+        case 0:
+            r = ex.export_students(sys_, cid);
+            action = "export_students";
+            what = "学生名单";
+            break;
+        case 1:
+            r = ex.export_scores(sys_, cid, exam);
+            action = "export_scores";
+            what = "成绩单";
+            break;
+        case 2:
+            r = ex.export_ranking(sys_, cid, exam, extra::RankingKind::Total, "", true);
+            action = "export_ranking";
+            what = "排名表";
+            break;
+        default:
+            r = ex.export_statistics(sys_, cid, exam);
+            action = "export_statistics";
+            what = "统计报表";
+            break;
+    }
+    if (r.ok) {
+        result_->setText(QStringLiteral("导出成功：%1").arg(qs(r.path)));
+        sys_.append_log(teacher_id_, "教师", action,
+                        std::string("导出班级") + what + "：" + r.path);
+        sys_.save();
+    } else {
+        result_->setText(QStringLiteral("导出失败：%1").arg(qs(r.error)));
+    }
 }
