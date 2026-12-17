@@ -279,9 +279,8 @@ void AdminAccountsTab::reload_teachers() {
         set_cell(tch_table_, row, 1, qs(p->acc.name));
         set_cell(tch_table_, row, 2, cls.isEmpty() ? QStringLiteral("（未分配）") : cls.join(QStringLiteral("、")));
         set_cell(tch_table_, row, 3, subs.isEmpty() ? QStringLiteral("-") : subs.join(QStringLiteral("、")));
-        set_cell(tch_table_, row, 4, p->acc.locked ? QStringLiteral("已锁定")
-                                                    : (p->acc.disabled ? QStringLiteral("已禁用")
-                                                                       : QStringLiteral("正常")));
+        set_cell(tch_table_, row, 4, p->acc.disabled ? QStringLiteral("已禁用")
+                                                      : QStringLiteral("正常"));
     }
 }
 
@@ -293,9 +292,8 @@ void AdminAccountsTab::reload_admins() {
         adm_table_->insertRow(row);
         set_cell(adm_table_, row, 0, qs(p->acc.id));
         set_cell(adm_table_, row, 1, qs(p->acc.name));
-        set_cell(adm_table_, row, 2, p->acc.locked ? QStringLiteral("已锁定")
-                                                    : (p->acc.disabled ? QStringLiteral("已禁用")
-                                                                       : QStringLiteral("正常")));
+        set_cell(adm_table_, row, 2, p->acc.disabled ? QStringLiteral("已禁用")
+                                                      : QStringLiteral("正常"));
     }
 }
 

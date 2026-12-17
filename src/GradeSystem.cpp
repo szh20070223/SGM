@@ -51,10 +51,31 @@ const User* GradeSystem::find_user(Role r, const std::string& id) const {
 
 User* GradeSystem::login(Role r, const std::string& id, const std::string& pwd) {
     User* u = find_user(r, id);
-    if (!u || u->acc.disabled || !u->check_password(pwd)) return nullptr;
+    if (!u) return nullptr;
 
-    // 登录锁定已按需求移除：密码错误只返回 nullptr，不计数、不锁定。
-    // 顺手清掉旧版本数据里可能残留的锁定标记（兼容旧 JSON）。
+    // 仅学生账号会因连续密码错误被锁定；教师 / 管理员不锁定
+    const bool lockable = (r == Role::Student);
+    if (lockable && u->acc.locked) return nullptr;   // 已锁定：密码对也不放行
+    if (u->acc.disabled) return nullptr;
+
+    if (!u->check_password(pwd)) {
+        if (lockable) {
+            ++u->acc.failed_login_attempts;
+            if (u->acc.failed_login_attempts >= max_login_attempts())
+                u->acc.locked = true;
+            append_log(id, u->role_name(), "login_failed",
+                       u->acc.locked ? "密码错误，账号已锁定" : "密码错误");
+            save();
+        } else if (u->acc.locked || u->acc.failed_login_attempts != 0) {
+            // 教师 / 管理员不锁定：顺手清掉旧数据里可能残留的锁定标记
+            u->acc.locked = false;
+            u->acc.failed_login_attempts = 0;
+            save();
+        }
+        return nullptr;
+    }
+
+    // 登录成功：清零失败次数并解锁（教师 / 管理员本身不会被锁）
     u->acc.failed_login_attempts = 0;
     u->acc.locked = false;
 
@@ -68,13 +89,17 @@ User* GradeSystem::login(Role r, const std::string& id, const std::string& pwd) 
     return u;
 }
 
-// 登录锁定功能已移除：这两个接口保留给 C 的 core_compat 编译期探测用，恒返回未锁定
-bool GradeSystem::is_locked(Role, const std::string&) const {
-    return false;
+// 登录锁定只作用于学生；教师 / 管理员恒返回未锁定（接口保留给 C 的 core_compat 探测）
+bool GradeSystem::is_locked(Role r, const std::string& id) const {
+    if (r != Role::Student) return false;
+    const User* u = find_user(r, id);
+    return u != nullptr && u->acc.locked;
 }
 
-int GradeSystem::failed_login_attempts(Role, const std::string&) const {
-    return 0;
+int GradeSystem::failed_login_attempts(Role r, const std::string& id) const {
+    if (r != Role::Student) return 0;
+    const User* u = find_user(r, id);
+    return u == nullptr ? 0 : u->acc.failed_login_attempts;
 }
 
 bool GradeSystem::unlock_account(Role r, const std::string& id) {

@@ -20,7 +20,7 @@
 批量导入、密码哈希、审计日志、写盘安全）已全部就绪。
 
 - core 接口已冻结（只加不改），新增接口都会同步写到本文件 §五。
-- 回归测试：C 的 `tests/extra_selftest.cpp`（90 项，单独编译，见 §二）；
+- 回归测试：C 的 `tests/extra_selftest.cpp`（101 项，单独编译，见 §二）；
   A 的 220+ 项断言测试目前在开发机临时目录跑。
 - Qt 界面版已在 `ui/`（登录 + 学生 / 教师 / 管理员三端页面，默认 `S3_BUILD_UI=OFF` 不参与构建），见 §二。
 - C 的扩展层交付说明和给 A 的接口清单在 `docs/C-交付说明.md`、`docs/C-对A的接口清单.md`，接口已全部补齐，见 §十一。
@@ -89,7 +89,7 @@ build-ui\ui\spring3_ui.exe            # 数据目录默认 ./data，也可传参
 
 ```powershell
 g++ -std=c++17 -Iinclude -Isrc/business -Ithird_party tests/extra_selftest.cpp build/libt.a -o build/extra_selftest.exe
-.\build\extra_selftest.exe      # 预期 PASS=90 FAIL=0
+.\build\extra_selftest.exe      # 预期 PASS=101 FAIL=0
 ```
 
 （MSVC 版命令见 `docs/C-交付说明.md`。）
@@ -170,18 +170,18 @@ bool  modify_password(Role r, const std::string& id,
 bool  reset_password(Role r, const std::string& id, const std::string& newpwd); // 管理员
 bool  set_disabled(Role r, const std::string& id, bool disabled);               // 管理员
 
-// 登录失败锁定已按需求移除：login() 密码错误只返回 nullptr，不计数、不锁定。
-// 以下接口只为兼容 C 的 core_compat 编译期探测而保留：
-// is_locked 恒 false、failed_login_attempts 恒 0；unlock_account 清掉旧数据残留标记
-static constexpr int max_login_attempts();                 // 保留常量，不再生效
+// 登录失败锁定（仅学生账号）：学生账号密码连续错 3 次锁定；
+// 锁定期内密码正确也不放行，需管理员 unlock_account / reset_password 解锁；
+// 教师 / 管理员账号永不锁定（is_locked 恒 false、failed_login_attempts 恒 0）
+static constexpr int max_login_attempts();                 // 3
 bool  is_locked(Role r, const std::string& id) const;
 int   failed_login_attempts(Role r, const std::string& id) const;
 bool  unlock_account(Role r, const std::string& id);
 // 密码强度（复用 C 的 extra::PasswordPolicy，见 include/extra/security.h）：
 //   至少 8 位、同时含字母和数字、不能有空白字符
 //   modify_password / reset_password 新密码不合格直接返回 false；
-//   add_student / add_teacher / add_admin / import_students_batch 同样校验初始密码
-//   reset_password 成功后会顺手清零旧数据里的锁定标记
+//   add_student / add_teacher / add_admin / import_students_batch / import_teachers_batch 同样校验初始密码
+//   reset_password 成功后会顺手清零失败次数并解锁
 ```
 
 ### 查询（B / C 只用这些，不碰私有成员）
@@ -318,9 +318,10 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
   - 课程级实现：FNV-1a 不是密码学安全的 KDF，生产应换 bcrypt / scrypt / argon2。
 - 密码强度：统一走 `extra::PasswordPolicy`（`include/extra/security.h`）：
   至少 8 位、同时含字母和数字、不能有空白字符；不满足时写操作返回 `false` 且不改数据。
-- 账号安全字段：`account_info` 里的 `failed_login_attempts` / `locked` 仍保留
-  （兼容旧 JSON 和 C 的接口探测），但**登录锁定已移除**：密码错误不再计数、不会锁账号；
-  这两个字段在登录成功或 `unlock_account` / `reset_password` 时会被清零。
+- 账号安全字段：`account_info` 里的 `failed_login_attempts` / `locked` 由登录逻辑维护：
+  **仅学生账号**密码连续错 3 次会置为锁定并落盘（记录 `login_failed` 日志），锁定期内密码正确也不放行；
+  **教师 / 管理员账号永不锁定**（密码错误不计数，旧数据里的锁定标记在登录时被清掉）。
+  这两个字段在登录成功或 `unlock_account` / `reset_password` 时清零；管理员端可解锁学生账号。
 - 备份：直接复制 `data/` 目录即可；恢复同理。
 
 ### 写盘安全（A 已实现）
@@ -380,7 +381,7 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
 | 任务 | 负责人 | 状态 |
 |---|---|---|
 | 管理员端菜单 / 导入导出 / 可视化 / 日志 / 备份 / 账号安全 | C | ✅ 已交付并合并（见 §十一） |
-| 解锁接口兼容、清空日志、管理员列表、密码策略接入（登录锁定已按需求移除） | A | ✅ 已补齐 |
+| 解锁接口、清空日志、管理员列表、密码策略接入（学生账号 3 次失败锁定；教师/管理员不锁定） | A | ✅ 已补齐 |
 | Qt 界面（`ui/`，默认不编） | A | ✅ 登录 + 三端页面（学生 6 / 教师 8 / 管理员 9 页，含可视化、成绩管理、导入导出、备份恢复、批量账号操作） |
 | 清理 `business/biz_common.h` 过时注释 | B | ✅ 已做（PR #3） |
 | 演示种子数据（3 班 × 30 人 + 两次考试） | A/B | ✅ 已生成：`demo-data/` 的 CSV 与说明，完整数据已灌入本地 `data/` |
@@ -406,7 +407,7 @@ C 需要的接口（`docs/C-对A的接口清单.md`）已全部由 A 补齐：
 | C 的接口需求 | A 的落实 |
 |---|---|
 | `all_admins()` | ✅ `GradeSystem.h` 已有（与 `all_students()` 同风格） |
-| 登录失败锁定：`is_locked` / `failed_login_attempts` / `unlock_account` + `account_info` 字段 | ✅ 接口与字段均保留（兼容 C 的探测）；**按需求已移除锁定行为**：`login()` 不再计数/锁定，`is_locked` 恒 false，旧数据残留标记在登录时清除 |
+| 登录失败锁定：`is_locked` / `failed_login_attempts` / `unlock_account` + `account_info` 字段 | ✅ 接口与字段均保留；**仅学生账号**密码连续错 3 次锁定（记录 `login_failed`），锁定期内不放行；**教师/管理员永不锁定**，旧数据残留标记在登录时清除 |
 | `clear_logs()` | ✅ 清空并 `save()`，失败回滚；不自动追加日志 |
 | 密码强度 `extra::PasswordPolicy` | ✅ `modify_password` / `reset_password` / `add_*` / `import_students_batch` 统一校验；B 的菜单和 Qt 界面的提示同步成同一规则 |
 | （可选）`reset_password` 解除锁定 | ✅ 仍会清零旧数据里的锁定标记 |

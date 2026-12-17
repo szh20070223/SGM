@@ -478,6 +478,46 @@ int main() {
     check(score_of(sys, "S101", "期中", "英语") == 92.0,
           "score import 4-column format");
 
+    // ---------------- 登录锁定（仅学生账号）----------------
+    section("login lockout (students only)");
+    check(!sys.is_locked(Role::Student, "S1"), "student starts unlocked");
+    check(sys.login(Role::Student, "S1", "wrong123") == nullptr &&
+              sys.login(Role::Student, "S1", "wrong123") == nullptr,
+          "student two wrong attempts");
+    check(!sys.is_locked(Role::Student, "S1") &&
+              sys.failed_login_attempts(Role::Student, "S1") == 2,
+          "student not locked after 2 failures");
+    check(sys.login(Role::Student, "S1", "wrong123") == nullptr &&
+              sys.is_locked(Role::Student, "S1") &&
+              sys.failed_login_attempts(Role::Student, "S1") == 3,
+          "student locked after 3 failures");
+    check(sys.login(Role::Student, "S1", "pass1234") == nullptr,
+          "locked student rejected even with correct password");
+    check(sys.unlock_account(Role::Student, "S1") &&
+              !sys.is_locked(Role::Student, "S1"),
+          "unlock student");
+    check(sys.login(Role::Student, "S1", "pass1234") != nullptr &&
+              sys.failed_login_attempts(Role::Student, "S1") == 0,
+          "unlocked student can login and failures cleared");
+    check(sys.login(Role::Teacher, "T102", "wrong123") == nullptr &&
+              sys.login(Role::Teacher, "T102", "wrong123") == nullptr &&
+              sys.login(Role::Teacher, "T102", "wrong123") == nullptr &&
+              sys.login(Role::Teacher, "T102", "wrong123") == nullptr,
+          "teacher wrong attempts do not lock");
+    check(!sys.is_locked(Role::Teacher, "T102") &&
+              sys.failed_login_attempts(Role::Teacher, "T102") == 0 &&
+              sys.login(Role::Teacher, "T102", "Teacher123") != nullptr,
+          "teacher can always login");
+    check(sys.login(Role::Admin, "admin", "wrong123") == nullptr &&
+              sys.login(Role::Admin, "admin", "wrong123") == nullptr &&
+              sys.login(Role::Admin, "admin", "wrong123") == nullptr &&
+              sys.login(Role::Admin, "admin", "wrong123") == nullptr,
+          "admin wrong attempts do not lock");
+    check(!sys.is_locked(Role::Admin, "admin") &&
+              sys.failed_login_attempts(Role::Admin, "admin") == 0 &&
+              sys.login(Role::Admin, "admin", "admin123") != nullptr,
+          "admin can always login");
+
     // ---------------- 收尾 ----------------
     if (g_fail == 0) fs::remove_all(base, ec);
     else std::cout << "\n(kept test directory: " << base << ")\n";
