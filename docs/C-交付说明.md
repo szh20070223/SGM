@@ -137,7 +137,7 @@ cl /nologo /std:c++17 /utf-8 /EHsc /MDd ^
 build\extra_selftest.exe
 ```
 
-本机结果：`PASS=83 FAIL=0`。覆盖：
+本机结果：`PASS=90 FAIL=0`（C 原交付时为 83 项；A 合并后补了教师导入的 7 项测试）。覆盖：
 
 - 密码策略（合格/不合格/强度标签）；
 - ASCII 柱状图 / 饼图 / 直方图；
@@ -146,6 +146,8 @@ build\extra_selftest.exe
   `failed_login_attempts` / `clear_logs` 的编译期分支）；
 - 学生导入（BOM、表头、注释、3/6/7 列、默认密码、引号字段、班级不存在、重复学号、
   弱密码、`skip_bad` 与非 `skip_bad`、行号报告）；
+- 教师导入（A 补测：3/4/5 列、默认密码 Teacher123、任教科目/班级按 `/` 分隔、
+  弱密码/班级不存在/重复工号、`skip_bad` 与非 `skip_bad`、行号报告）；
 - 成绩导入（4/5 列、重复键、越界分数、学号不存在、覆盖已有成绩）；
 - 学生信息 / 成绩单 / 排名 / 统计 / 日志报表；
 - 导出文件（BOM、分类目录）和模板；

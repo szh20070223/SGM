@@ -509,6 +509,26 @@ std::string check_student_row(GradeSystem& sys, const Student& row,
     return "";
 }
 
+// 校验一条教师记录；返回空串表示通过，否则是失败原因
+std::string check_teacher_row(GradeSystem& sys, const Teacher& row,
+                              const std::unordered_set<std::string>& seen) {
+    const std::string id = trim_copy(row.acc.id);
+    if (id.empty()) return "工号为空白";
+    if (sys.find_teacher(id) != nullptr) return "工号已存在：" + id;
+    if (seen.count(id) != 0) return "批次内工号重复：" + id;
+    if (trim_copy(row.acc.name).empty()) return "姓名为空白";
+
+    if (!row.acc.pwd.empty()) {
+        const std::string policy = extra::PasswordPolicy::validate(row.acc.pwd);
+        if (!policy.empty()) return "初始密码不符合强度要求：" + policy;
+    }
+    for (const auto& cid : row.teach_class_ids) {
+        const std::string c = trim_copy(cid);
+        if (!c.empty() && sys.find_class(c) == nullptr) return "任教班级不存在：" + c;
+    }
+    return "";
+}
+
 } // namespace
 
 bool GradeSystem::import_students_batch(const std::vector<Student>& batch,
@@ -547,6 +567,68 @@ bool GradeSystem::import_students_batch(const std::vector<Student>& batch,
         rebuild_index();
         result.imported = 0;
         result.skipped  = 0;
+        result.errors.push_back({0, "", "落盘失败，本批未写入（请检查 data/ 目录是否可写）"});
+        return false;
+    }
+
+    rebuild_index();
+    result.imported = accepted.size();
+    return true;
+}
+
+bool GradeSystem::import_teachers_batch(const std::vector<Teacher>& batch,
+                                        ImportResult& result, bool skip_bad) {
+    result = ImportResult{};
+    result.total = batch.size();
+
+    std::unordered_set<std::string> seen;
+    std::vector<const Teacher*> accepted;
+
+    for (std::size_t i = 0; i < batch.size(); ++i) {
+        const Teacher& row = batch[i];
+        const std::string reason = check_teacher_row(*this, row, seen);
+        if (!reason.empty()) {
+            const std::string id = trim_copy(row.acc.id);
+            result.errors.push_back({i, id.empty() ? row.acc.name : id, reason});
+            if (skip_bad) { ++result.skipped; continue; }
+            return false;                       // 全或无：一条都不写
+        }
+        seen.insert(trim_copy(row.acc.id));
+        accepted.push_back(&row);
+    }
+    if (accepted.empty()) return false;
+
+    const std::size_t old_size = teachers_.size();
+    for (const Teacher* row : accepted) {
+        auto t = std::make_unique<Teacher>(*row);
+        t->acc.id = trim_copy(t->acc.id);
+        t->acc.name = trim_copy(t->acc.name);
+
+        // 任教科目 / 任教班级：去空白、去重、丢空项
+        std::vector<std::string> subjects;
+        for (const auto& s : t->subjects) {
+            const std::string v = trim_copy(s);
+            if (!v.empty() && std::find(subjects.begin(), subjects.end(), v) == subjects.end())
+                subjects.push_back(v);
+        }
+        t->subjects = std::move(subjects);
+        std::vector<std::string> classes;
+        for (const auto& c : t->teach_class_ids) {
+            const std::string v = trim_copy(c);
+            if (!v.empty() && std::find(classes.begin(), classes.end(), v) == classes.end())
+                classes.push_back(v);
+        }
+        t->teach_class_ids = std::move(classes);
+
+        ensure_hashed(*t);                  // 导入行里的明文密码同样落成哈希
+        teachers_.push_back(std::move(t));
+    }
+
+    if (!save()) {                           // 落盘失败：回滚内存
+        teachers_.resize(old_size);
+        rebuild_index();
+        result.imported = 0;
+        result.skipped = 0;
         result.errors.push_back({0, "", "落盘失败，本批未写入（请检查 data/ 目录是否可写）"});
         return false;
     }

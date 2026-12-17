@@ -20,7 +20,7 @@
 批量导入、密码哈希、审计日志、写盘安全）已全部就绪。
 
 - core 接口已冻结（只加不改），新增接口都会同步写到本文件 §五。
-- 回归测试：C 的 `tests/extra_selftest.cpp`（83 项，单独编译，见 §二）；
+- 回归测试：C 的 `tests/extra_selftest.cpp`（90 项，单独编译，见 §二）；
   A 的 220+ 项断言测试目前在开发机临时目录跑。
 - Qt 界面版已在 `ui/`（登录 + 学生 / 教师 / 管理员三端页面，默认 `S3_BUILD_UI=OFF` 不参与构建），见 §二。
 - C 的扩展层交付说明和给 A 的接口清单在 `docs/C-交付说明.md`、`docs/C-对A的接口清单.md`，接口已全部补齐，见 §十一。
@@ -81,7 +81,7 @@ build-ui\ui\spring3_ui.exe            # 数据目录默认 ./data，也可传参
 |---|---|
 | 学生 | 个人信息、我的成绩（含平均分/绩点）、排名（总分/平均分/单科，升降序；**只显示名次，不显示其他同学的成绩**）、登录记录、导出报表、修改密码 |
 | 教师 | 我的班级与学生、检索/编辑学生、录入成绩、成绩统计（含不及格）、**成绩可视化（各科平均分柱状图 / 及格率饼图 / 成绩分布直方图，仅限自己的班级）**、班级排名、导出（综合报表 + 学生名单 / 成绩单 / 排名表 / 统计报表四类独立文件）、修改密码 |
-| 管理员 | 账号管理（学生/教师/管理员：新建、编辑、分班、禁用、解锁、重置密码、删除、任教科目/班级；**批量新建教师、批量禁用/启用/删除/重置密码、按范围批量重置全部用户密码**）、班级管理（新建/编辑/删除）、科目管理（新增/改名/强删）、**成绩管理（按学生查询/录入/修改成绩 + 班级成绩单）**、**成绩可视化（可选全校或任意班级）**、审计日志（含清空）、导入导出（接入 C 的 DataImporter / DataExporter）、**备份恢复**、修改本人密码 |
+| 管理员 | 账号管理（学生/教师/管理员：新建、编辑、分班、禁用、解锁、重置密码、删除、任教科目/班级；**批量新建教师、批量禁用/启用/删除/重置密码、按范围批量重置全部用户密码**）、班级管理（新建/编辑/删除）、科目管理（新增/改名/强删）、**成绩管理（按学生查询/录入/修改成绩 + 班级成绩单）**、**成绩可视化（可选全校或任意班级）**、审计日志（含清空）、导入导出（学生 / 教师 / 成绩导入 + 模板；接入 C 的 DataImporter / DataExporter）、**备份恢复**、修改本人密码 |
 
 ### 模块自测（C 的扩展层）
 
@@ -89,7 +89,7 @@ build-ui\ui\spring3_ui.exe            # 数据目录默认 ./data，也可传参
 
 ```powershell
 g++ -std=c++17 -Iinclude -Isrc/business -Ithird_party tests/extra_selftest.cpp build/libt.a -o build/extra_selftest.exe
-.\build\extra_selftest.exe      # 预期 PASS=83 FAIL=0
+.\build\extra_selftest.exe      # 预期 PASS=90 FAIL=0
 ```
 
 （MSVC 版命令见 `docs/C-交付说明.md`。）
@@ -239,6 +239,8 @@ struct ImportResult {
 
 bool import_students_batch(const std::vector<Student>& batch,
                            ImportResult& result, bool skip_bad = false);
+bool import_teachers_batch(const std::vector<Teacher>& batch,
+                           ImportResult& result, bool skip_bad = false);
 bool import_scores_batch(const std::vector<score_row>& batch,
                          ImportResult& result, bool skip_bad = false);
 ```
@@ -359,7 +361,7 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
   （`src/menus_stub.cpp` 已删除）。
 - 登录后获得 `User&`；学生用 `dynamic_cast<Student&>(u)`，教师用 `Teacher&`。
 - 数据访问只走 `GradeSystem` 公有方法；写操作内部已 `save()`，业务层不必手动落盘。
-- 批量导入请调用 `import_students_batch / import_scores_batch`，
+- 批量导入请调用 `import_students_batch / import_teachers_batch / import_scores_batch`，
   解析外部 CSV/TXT 的职责在业务层（C 的 `import_export.cpp`），
   **JSON 库只负责解析后的落盘与回滚，不是外部文件解析器**。
 - 若序列化函数需要跨文件复用，请将其移到 `include/serialization.h` 并加 `inline`，

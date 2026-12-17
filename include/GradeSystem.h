@@ -140,6 +140,9 @@ public:
     // 返回 true 表示至少写入了一条且已成功落盘
     bool import_students_batch(const std::vector<Student>& batch,
                                ImportResult& result, bool skip_bad = false);
+    // 教师批量导入：工号/姓名/初始密码/任教科目/任教班级；规则与学生一致
+    bool import_teachers_batch(const std::vector<Teacher>& batch,
+                               ImportResult& result, bool skip_bad = false);
     bool import_scores_batch(const std::vector<score_row>& batch,
                              ImportResult& result, bool skip_bad = false);
 

@@ -28,25 +28,27 @@ void AdminMenu::menu_import_export() {
         std::cout << "【批量导入 / 导出】\n";
         hr();
         std::cout << "  1. 导入学生（TXT/CSV）\n"
-                     "  2. 导入成绩（TXT/CSV）\n"
-                     "  3. 导出学生信息（TXT）\n"
-                     "  4. 导出成绩单（TXT）\n"
-                     "  5. 导出排名表（TXT）\n"
-                     "  6. 导出统计报表（TXT）\n"
-                     "  7. 导出操作日志（TXT）\n"
-                     "  8. 生成导入模板（CSV）\n"
+                     "  2. 导入教师（TXT/CSV）\n"
+                     "  3. 导入成绩（TXT/CSV）\n"
+                     "  4. 导出学生信息（TXT）\n"
+                     "  5. 导出成绩单（TXT）\n"
+                     "  6. 导出排名表（TXT）\n"
+                     "  7. 导出统计报表（TXT）\n"
+                     "  8. 导出操作日志（TXT）\n"
+                     "  9. 生成导入模板（CSV）\n"
                      "  0. 返回\n";
         int choice = 0;
         if (!::ask_int("请选择: ", choice)) return;
         switch (choice) {
             case 1: import_students_flow(); break;
-            case 2: import_scores_flow(); break;
-            case 3: export_students_flow(); break;
-            case 4: export_scores_flow(); break;
-            case 5: export_ranking_flow(); break;
-            case 6: export_statistics_flow(); break;
-            case 7: export_logs_flow(); break;
-            case 8: generate_templates_flow(); break;
+            case 2: import_teachers_flow(); break;
+            case 3: import_scores_flow(); break;
+            case 4: export_students_flow(); break;
+            case 5: export_scores_flow(); break;
+            case 6: export_ranking_flow(); break;
+            case 7: export_statistics_flow(); break;
+            case 8: export_logs_flow(); break;
+            case 9: generate_templates_flow(); break;
             case 0: return;
             default: std::cout << "  ! 没有这个选项。\n"; break;
         }
@@ -141,6 +143,33 @@ void AdminMenu::import_students_flow() {
     if (report.imported > 0) {
         audit_and_save("import_students",
                        "导入学生：" + report.path + "，成功导入 " +
+                           std::to_string(report.imported) + " 行");
+    }
+    ::pause();
+}
+
+void AdminMenu::import_teachers_flow() {
+    hr();
+    std::cout << "【导入教师】\n";
+    std::cout << "  文件格式：UTF-8 TXT/CSV；3 列（工号,姓名,初始密码）、\n"
+                 "  4 列（再加任教科目）或 5 列（再加任教班级，填班级编号）。\n"
+                 "  任教科目 / 任教班级有多个时用 / 分隔（如 语文/数学、C1/C2）。\n"
+                 "  初始密码留空时使用 "
+              << DataImporter::default_teacher_password()
+              << "；任教班级必须已经存在。\n";
+
+    std::string path;
+    if (!ask_text("教师文件路径（可直接把文件拖入窗口；直接回车取消）: ",
+                  path, false))
+        return;
+    const bool skip_bad =
+        ::ask_yes_no("是否跳过坏行，继续导入好行？", false);
+
+    const ImportReport report = importer_.import_teachers(sys_, path, skip_bad);
+    std::cout << "\n" << report.summary() << "\n";
+    if (report.imported > 0) {
+        audit_and_save("import_teachers",
+                       "导入教师：" + report.path + "，成功导入 " +
                            std::to_string(report.imported) + " 行");
     }
     ::pause();
@@ -317,12 +346,17 @@ void AdminMenu::export_logs_flow() {
 
 void AdminMenu::generate_templates_flow() {
     const ExportResult student = exporter_.write_student_template();
+    const ExportResult teacher = exporter_.write_teacher_template();
     const ExportResult score = exporter_.write_score_template();
 
     if (student.ok)
         std::cout << "  √ 学生导入模板：\n    " << student.path << "\n";
     else
         std::cout << "  ! 学生导入模板生成失败：" << student.error << "\n";
+    if (teacher.ok)
+        std::cout << "  √ 教师导入模板：\n    " << teacher.path << "\n";
+    else
+        std::cout << "  ! 教师导入模板生成失败：" << teacher.error << "\n";
     if (score.ok)
         std::cout << "  √ 成绩导入模板：\n    " << score.path << "\n";
     else

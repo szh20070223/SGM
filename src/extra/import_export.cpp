@@ -46,6 +46,7 @@ constexpr std::size_t kMaxIdLength = 32;
 constexpr std::size_t kMaxFieldLength = 60;
 constexpr std::size_t kMaxDateLength = 40;
 constexpr const char* kDefaultStudentPassword = "Student123";
+constexpr const char* kDefaultTeacherPassword = "Teacher123";
 
 std::string trim_copy(const std::string& text) {
     std::size_t begin = 0;
@@ -198,6 +199,30 @@ bool is_header_cell(const std::string& cell) {
            key == "student_id" || key == "学生学号";
 }
 
+bool is_teacher_header_cell(const std::string& cell) {
+    const std::string key = lower_ascii(trim_copy(cell));
+    return key == "工号" || key == "id" || key == "teacher_id" ||
+           key == "teacherid" || key == "tid" || key == "教师工号";
+}
+
+// 把 "语文/数学" 这样的多值单元格拆成去空白、去重后的列表
+std::vector<std::string> split_multi_value(const std::string& cell) {
+    std::vector<std::string> out;
+    std::string cur;
+    auto flush = [&] {
+        const std::string v = trim_copy(cur);
+        cur.clear();
+        if (!v.empty() && std::find(out.begin(), out.end(), v) == out.end())
+            out.push_back(v);
+    };
+    for (char ch : cell) {
+        if (ch == '/') flush();
+        else cur.push_back(ch);
+    }
+    flush();
+    return out;
+}
+
 // 允许 Excel 另存时末尾多出的空列，但只在去掉空列后能落到合法列数时才收下。
 void trim_to_allowed_columns(std::vector<std::string>& cells,
                              const std::vector<std::size_t>& allowed) {
@@ -342,6 +367,10 @@ const char* DataImporter::default_student_password() {
     return kDefaultStudentPassword;
 }
 
+const char* DataImporter::default_teacher_password() {
+    return kDefaultTeacherPassword;
+}
+
 ImportReport DataImporter::import_students(GradeSystem& sys,
                                            const std::string& path,
                                            bool skip_bad) const {
@@ -452,6 +481,131 @@ ImportReport DataImporter::import_students(GradeSystem& sys,
     if (!batch.empty()) {
         ImportResult core_result;
         (void)sys.import_students_batch(batch, core_result, skip_bad);
+        report.imported = core_result.imported;
+        for (const import_error& err : core_result.errors) {
+            std::size_t line = 0;
+            if (!err.key.empty() && err.index < batch_lines.size())
+                line = batch_lines[err.index];
+            std::string message = err.reason;
+            if (!err.key.empty()) message = err.key + "：" + message;
+            add_issue(report, line, message);
+            if (line > 0) bad_lines.insert(line);
+        }
+        if (!skip_bad && report.imported == 0 && !core_result.errors.empty())
+            report.aborted = true;
+    }
+
+    report.bad_rows = bad_lines.size();
+    if (!skip_bad && report.imported == 0 && report.bad_rows > 0)
+        report.aborted = true;
+    return report;
+}
+
+ImportReport DataImporter::import_teachers(GradeSystem& sys,
+                                          const std::string& path,
+                                          bool skip_bad) const {
+    ImportReport report;
+    report.path = clean_path_input(path);
+
+    std::vector<std::string> lines;
+    if (!read_all_lines(report.path, lines, report.error)) {
+        report.file_ok = false;
+        return report;
+    }
+
+    const char delimiter = detect_delimiter(lines);
+    std::vector<Teacher> batch;
+    std::vector<std::size_t> batch_lines;
+    std::unordered_set<std::string> seen_ids;
+    std::set<std::size_t> bad_lines;
+
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const std::size_t line_no = i + 1;
+        const std::string line = trim_copy(lines[i]);
+        if (line.empty() || line.front() == '#') {
+            ++report.skipped_lines;
+            continue;
+        }
+
+        std::vector<std::string> cells = split_csv_line(line, delimiter);
+        if (!cells.empty() && is_teacher_header_cell(cells[0])) {
+            ++report.skipped_lines;
+            continue;
+        }
+
+        ++report.data_rows;
+        trim_to_allowed_columns(cells, {3, 4, 5});
+        if (cells.size() < 3 || cells.size() > 5) {
+            add_issue(report, line_no,
+                      "列数应为 3（工号,姓名,初始密码）、4（再加任教科目）"
+                      "或 5（再加任教班级），实际 " +
+                          std::to_string(cells.size()) + " 列");
+            bad_lines.insert(line_no);
+            continue;
+        }
+
+        const std::string id = cells[0];
+        const std::string name = cells[1];
+        std::string password = cells[2];
+        const std::vector<std::string> subjects =
+            cells.size() >= 4 ? split_multi_value(cells[3]) : std::vector<std::string>{};
+        const std::vector<std::string> classes =
+            cells.size() >= 5 ? split_multi_value(cells[4]) : std::vector<std::string>{};
+
+        std::vector<std::string> reasons;
+        if (!is_valid_id(id))
+            reasons.push_back("工号不合法（1~32 位字母/数字/_/-）：" + id);
+        if (name.empty() || !text_fits(name))
+            reasons.push_back("姓名不能为空且不能超过 60 字节");
+        for (const auto& subj : subjects) {
+            if (!text_fits(subj)) {
+                reasons.push_back("任教科目过长：" + subj);
+                break;
+            }
+        }
+        for (const auto& cid : classes) {
+            if (!text_fits(cid)) reasons.push_back("任教班级过长：" + cid);
+            else if (sys.find_class(cid) == nullptr)
+                reasons.push_back("任教班级不存在：" + cid);
+        }
+        if (!id.empty() && seen_ids.count(id) != 0)
+            reasons.push_back("文件内工号重复：" + id);
+        if (!id.empty() && sys.find_teacher(id) != nullptr)
+            reasons.push_back("工号已存在：" + id);
+
+        if (password.empty()) password = kDefaultTeacherPassword;
+        const std::string password_error = PasswordPolicy::validate(password);
+        if (!password_error.empty())
+            reasons.push_back("初始密码不合格（" + password_error + "）");
+
+        const std::string reason = join_reasons(reasons);
+        if (!reason.empty()) {
+            add_issue(report, line_no, reason);
+            bad_lines.insert(line_no);
+            continue;
+        }
+
+        Teacher teacher;
+        teacher.acc.id = id;
+        teacher.acc.name = name;
+        teacher.acc.pwd = password;   // A 的 import_teachers_batch 负责加盐哈希
+        teacher.subjects = subjects;
+        teacher.teach_class_ids = classes;
+        batch.push_back(std::move(teacher));
+        batch_lines.push_back(line_no);
+        seen_ids.insert(id);
+    }
+
+    if (!skip_bad && !bad_lines.empty()) {
+        report.aborted = true;
+        report.bad_rows = bad_lines.size();
+        report.imported = 0;
+        return report;
+    }
+
+    if (!batch.empty()) {
+        ImportResult core_result;
+        (void)sys.import_teachers_batch(batch, core_result, skip_bad);
         report.imported = core_result.imported;
         for (const import_error& err : core_result.errors) {
             std::size_t line = 0;
@@ -1050,6 +1204,18 @@ ExportResult DataExporter::write_student_template() const {
     out << "# 密码要求：" << PasswordPolicy::description() << "\r\n";
     out << "# 班级必须先在系统中存在；以 # 开头的行会被忽略\r\n";
     return write_text("templates", "students_template", out.str(), ".csv");
+}
+
+ExportResult DataExporter::write_teacher_template() const {
+    std::ostringstream out;
+    out << "工号,姓名,初始密码,任教科目,任教班级\r\n";
+    out << "# 5 列格式：工号,姓名,初始密码,任教科目,任教班级\r\n";
+    out << "# 也支持 3 列（工号,姓名,初始密码）或 4 列（再加任教科目）\r\n";
+    out << "# 任教科目 / 任教班级有多个时用 / 分隔，如 语文/数学、C1/C2\r\n";
+    out << "# 初始密码留空时默认密码为 " << DataImporter::default_teacher_password() << "\r\n";
+    out << "# 密码要求：" << PasswordPolicy::description() << "\r\n";
+    out << "# 任教班级必须是已存在的班级编号；工号不能重复；以 # 开头的行会被忽略\r\n";
+    return write_text("templates", "teachers_template", out.str(), ".csv");
 }
 
 ExportResult DataExporter::write_score_template() const {

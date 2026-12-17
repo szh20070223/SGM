@@ -310,7 +310,7 @@ public:
     void refresh() override;
 private:
     void reload_exams();
-    void do_import(bool scores, bool skip_bad);
+    void do_import(int kind, bool skip_bad);   // 0 学生 / 1 教师 / 2 成绩
     void show_export(const QString& action, const std::string& path, bool ok,
                      const std::string& error);
     GradeSystem& sys_;

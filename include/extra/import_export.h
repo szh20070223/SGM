@@ -70,11 +70,15 @@ class DataImporter {
 public:
     ImportReport import_students(GradeSystem& sys, const std::string& path,
                                  bool skip_bad) const;
+    ImportReport import_teachers(GradeSystem& sys, const std::string& path,
+                                 bool skip_bad) const;
     ImportReport import_scores(GradeSystem& sys, const std::string& path,
                                bool skip_bad) const;
 
     // 学生导入时初始密码留空使用的默认密码（也写在模板注释里）。
     static const char* default_student_password();
+    // 教师导入时初始密码留空使用的默认密码。
+    static const char* default_teacher_password();
 };
 
 // ---------------------------------------------------------------------------
@@ -126,6 +130,7 @@ public:
 
     // ---- 生成导入模板（只有表头 + 注释，不写示例数据，避免误导入） ----
     ExportResult write_student_template() const;
+    ExportResult write_teacher_template() const;
     ExportResult write_score_template() const;
 
 private:

@@ -318,6 +318,7 @@ int main() {
     check(exporter.export_logs(seed_logs, "全部日志").ok,
           "export logs file");
     check(exporter.write_student_template().ok &&
+              exporter.write_teacher_template().ok &&
               exporter.write_score_template().ok,
           "write import templates");
     check(contains(extra::DataExporter::log_report(seed_logs, "x"), "seed"),
@@ -414,6 +415,43 @@ int main() {
     check(sys.find_student("S102")->check_password("Student123") &&
               sys.find_student("S106")->check_password("Student123"),
           "default initial password");
+
+    // ---------------- 导入教师 ----------------
+    section("import teachers");
+    const std::string teacher_file = base + "/teachers_import.csv";
+    write_file(teacher_file,
+               "工号,姓名,初始密码,任教科目,任教班级\n"
+               "# 带问题的教师导入\n"
+               "T101,张老师,Pass1234,高等数学/英语,C1/C2\n"
+               "T102,李老师,,英语,C1\n"
+               "T103,王老师,123,语文,C1\n"
+               "T104,赵老师,Pass1234,语文,NO_SUCH\n"
+               "T101,重复,Pass1234,语文,C1\n",
+               true);
+    report = importer.import_teachers(sys, teacher_file, false);
+    check(report.file_ok && report.data_rows == 5 && report.aborted &&
+              report.imported == 0 && report.bad_rows == 3,
+          "teacher import all-or-nothing aborts");
+    check(has_issue_line(report, 5) && has_issue_line(report, 6) &&
+              has_issue_line(report, 7),
+          "teacher import line numbers");
+    check(sys.find_teacher("T101") == nullptr,
+          "aborted teacher import wrote nothing");
+    report = importer.import_teachers(sys, teacher_file, true);
+    check(report.imported == 2 && sys.find_teacher("T101") != nullptr &&
+              sys.find_teacher("T102") != nullptr,
+          "teacher import skip_bad imports good rows");
+    check(sys.find_teacher("T101") != nullptr &&
+              sys.find_teacher("T101")->subjects.size() == 2 &&
+              sys.find_teacher("T101")->teach_class_ids.size() == 2,
+          "teacher import subjects/classes split by /");
+    check(sys.find_teacher("T102") != nullptr &&
+              sys.find_teacher("T102")->check_password("Teacher123") &&
+              sys.find_teacher("T102")->teach_class_ids.size() == 1 &&
+              sys.find_teacher("T102")->teach_class_ids[0] == "C1",
+          "teacher default password and optional columns");
+    check(sys.find_teacher("T103") == nullptr && sys.find_teacher("T104") == nullptr,
+          "teacher bad rows not imported");
 
     // ---------------- 导入成绩 ----------------
     section("import scores");

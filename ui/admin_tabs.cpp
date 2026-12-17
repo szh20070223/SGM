@@ -993,9 +993,11 @@ AdminImportTab::AdminImportTab(GradeSystem& sys, const std::string& admin_id, QW
     auto* import_top = new QHBoxLayout;
     auto* skip_bad = new QCheckBox(QStringLiteral("跳过坏行（不勾选 = 全或无）"), import_box);
     auto* b_imp_stu = new QPushButton(QStringLiteral("导入学生…"), import_box);
+    auto* b_imp_tch = new QPushButton(QStringLiteral("导入教师…"), import_box);
     auto* b_imp_sco = new QPushButton(QStringLiteral("导入成绩…"), import_box);
     import_top->addWidget(skip_bad);
     import_top->addWidget(b_imp_stu);
+    import_top->addWidget(b_imp_tch);
     import_top->addWidget(b_imp_sco);
     import_top->addStretch();
     import_layout->addLayout(import_top);
@@ -1046,8 +1048,10 @@ AdminImportTab::AdminImportTab(GradeSystem& sys, const std::string& admin_id, QW
 
     auto* row4 = new QHBoxLayout;
     auto* b_tpl_stu = new QPushButton(QStringLiteral("生成学生导入模板"), export_box);
+    auto* b_tpl_tch = new QPushButton(QStringLiteral("生成教师导入模板"), export_box);
     auto* b_tpl_sco = new QPushButton(QStringLiteral("生成成绩导入模板"), export_box);
     row4->addWidget(b_tpl_stu);
+    row4->addWidget(b_tpl_tch);
     row4->addWidget(b_tpl_sco);
     row4->addStretch();
     export_layout->addLayout(row4);
@@ -1065,9 +1069,11 @@ AdminImportTab::AdminImportTab(GradeSystem& sys, const std::string& admin_id, QW
     layout->addWidget(report_, 1);
 
     connect(b_imp_stu, &QPushButton::clicked, this,
-            [this, skip_bad] { do_import(false, skip_bad->isChecked()); });
+            [this, skip_bad] { do_import(0, skip_bad->isChecked()); });
+    connect(b_imp_tch, &QPushButton::clicked, this,
+            [this, skip_bad] { do_import(1, skip_bad->isChecked()); });
     connect(b_imp_sco, &QPushButton::clicked, this,
-            [this, skip_bad] { do_import(true, skip_bad->isChecked()); });
+            [this, skip_bad] { do_import(2, skip_bad->isChecked()); });
     connect(class_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
             [this](int) { reload_exams(); });
     connect(kind_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
@@ -1107,6 +1113,11 @@ AdminImportTab::AdminImportTab(GradeSystem& sys, const std::string& admin_id, QW
         const extra::DataExporter ex;
         const extra::ExportResult r = ex.write_student_template();
         show_export(QStringLiteral("write_student_template"), r.path, r.ok, r.error);
+    });
+    connect(b_tpl_tch, &QPushButton::clicked, this, [this] {
+        const extra::DataExporter ex;
+        const extra::ExportResult r = ex.write_teacher_template();
+        show_export(QStringLiteral("write_teacher_template"), r.path, r.ok, r.error);
     });
     connect(b_tpl_sco, &QPushButton::clicked, this, [this] {
         const extra::DataExporter ex;
@@ -1158,19 +1169,29 @@ void AdminImportTab::reload_exams() {
     subject_combo_->setEnabled(kind_combo_->currentData().toInt() == 2);
 }
 
-void AdminImportTab::do_import(bool scores, bool skip_bad) {
+void AdminImportTab::do_import(int kind, bool skip_bad) {
+    const QString what = kind == 2 ? QStringLiteral("成绩") : kind == 1 ? QStringLiteral("教师")
+                                                                       : QStringLiteral("学生");
     const QString path = QFileDialog::getOpenFileName(
-        this, scores ? QStringLiteral("导入成绩文件") : QStringLiteral("导入学生文件"), QString(),
+        this, QStringLiteral("导入%1文件").arg(what), QString(),
         QStringLiteral("文本文件 (*.txt *.csv);;所有文件 (*)"));
     if (path.isEmpty()) return;
 
     extra::DataImporter importer;
-    const extra::ImportReport r = scores ? importer.import_scores(sys_, ss(path), skip_bad)
-                                         : importer.import_students(sys_, ss(path), skip_bad);
+    const extra::ImportReport r =
+        kind == 2 ? importer.import_scores(sys_, ss(path), skip_bad)
+      : kind == 1 ? importer.import_teachers(sys_, ss(path), skip_bad)
+                  : importer.import_students(sys_, ss(path), skip_bad);
     if (!admin_id_.empty() && r.imported > 0) {
-        sys_.append_log(admin_id_, "管理员", scores ? "import_scores" : "import_students",
-                        std::string(scores ? "批量导入成绩：" : "批量导入学生：") + ss(path) +
-                            " → 写入 " + std::to_string(r.imported) + " 行");
+        const char* action = kind == 2 ? "import_scores"
+                           : kind == 1 ? "import_teachers"
+                                       : "import_students";
+        const char* desc = kind == 2 ? "批量导入成绩："
+                         : kind == 1 ? "批量导入教师："
+                                     : "批量导入学生：";
+        sys_.append_log(admin_id_, "管理员", action,
+                        std::string(desc) + ss(path) + " → 写入 " +
+                            std::to_string(r.imported) + " 行");
         sys_.save();
     }
     report_->setPlainText(qs(r.summary()));
