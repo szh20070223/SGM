@@ -170,12 +170,13 @@ void StudentMenu::show_ranking() {
     hr();
     std::cout << "【" << exam << " · 班级总分排名】共 " << peers.size() << " 人\n";
     hr();
-    print_rank_table(total_ranks, &stu_, "总分");
+    // 学生只看名次，不暴露其他同学的成绩
+    print_rank_table(total_ranks, &stu_, "总分", false);
 
     // 2) 平均分排名
     const std::vector<RankEntry> avg_ranks = ranker.rank_average(peers, exam, true);
     std::cout << "\n【" << exam << " · 班级平均分排名】共 " << peers.size() << " 人\n";
-    print_rank_table(avg_ranks, &stu_, "平均分");
+    print_rank_table(avg_ranks, &stu_, "平均分", false);
 
     // 3) 单科名次：只报自己的位置，避免刷屏
     const std::vector<std::string> subs = subjects_in_exam(peers, exam);

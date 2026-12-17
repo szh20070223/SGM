@@ -53,12 +53,13 @@ public:
     bool reset_password(Role r, const std::string& id, const std::string& newpwd);
     bool set_disabled(Role r, const std::string& id, bool disabled);
 
-    // ---- 连续登录失败锁定（管理员账号安全菜单用）----
-    // 密码错 3 次锁定该账号；锁定期内密码正确也不放行，需管理员 unlock_account
+    // ---- 登录失败锁定：已按需求移除 ----
+    // 登录只校验密码，不计数、不锁定。下面几个接口保留给 C 的 core_compat 编译期探测用：
+    // is_locked 恒 false，failed_login_attempts 恒 0，unlock_account 只清旧数据残留标记。
     static constexpr int max_login_attempts() { return 3; }
     bool is_locked(Role r, const std::string& id) const;
     int failed_login_attempts(Role r, const std::string& id) const;
-    bool unlock_account(Role r, const std::string& id);   // 清零失败次数并解锁
+    bool unlock_account(Role r, const std::string& id);
 
     // 审计日志：append_log 只改内存，不自己落盘。
     // 管理员端建议先 append_log(...) 再调用写方法，日志会随那次 save() 一起落盘

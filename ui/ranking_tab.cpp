@@ -48,6 +48,8 @@ RankingTab::RankingTab(GradeSystem& sys, bool teacher_mode, const Teacher* teach
 
     info_ = new QLabel(this);
     table_ = make_table({"名次", "学号", "姓名", "分数"}, this);
+    // 学生端只展示名次，不显示其他同学的成绩列
+    if (!teacher_mode_) table_->setColumnHidden(3, true);
 
     auto* layout = new QVBoxLayout(this);
     layout->addLayout(top);
@@ -184,7 +186,8 @@ void RankingTab::recompute() {
     }
 
     info_->setText(QStringLiteral("【%1 · %2】共 %3 人，名次按 1,1,3 规则（* 表示与上一名并列）")
-                       .arg(qs(exam), score_label, QString::number(ranks.size())));
+                       .arg(qs(exam), teacher_mode_ ? score_label : QStringLiteral("排名"),
+                            QString::number(ranks.size())));
 }
 
 // ============================================================

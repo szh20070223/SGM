@@ -51,22 +51,12 @@ const User* GradeSystem::find_user(Role r, const std::string& id) const {
 
 User* GradeSystem::login(Role r, const std::string& id, const std::string& pwd) {
     User* u = find_user(r, id);
-    if (!u) return nullptr;
-    if (u->acc.locked) return nullptr;      // 已锁定：密码对也不放行，等管理员解锁
-    if (u->acc.disabled) return nullptr;
+    if (!u || u->acc.disabled || !u->check_password(pwd)) return nullptr;
 
-    if (!u->check_password(pwd)) {
-        // 密码错误：累计失败次数，达到上限就锁定并落盘
-        ++u->acc.failed_login_attempts;
-        if (u->acc.failed_login_attempts >= max_login_attempts())
-            u->acc.locked = true;
-        append_log(id, u->role_name(), "login_failed",
-                   u->acc.locked ? "密码错误，账号已锁定" : "密码错误");
-        save();
-        return nullptr;
-    }
-
-    u->acc.failed_login_attempts = 0;       // 密码正确，清零失败次数
+    // 登录锁定已按需求移除：密码错误只返回 nullptr，不计数、不锁定。
+    // 顺手清掉旧版本数据里可能残留的锁定标记（兼容旧 JSON）。
+    u->acc.failed_login_attempts = 0;
+    u->acc.locked = false;
 
     // 旧版本的明文密码：登录成功后原地升级成加盐哈希，随本次 save() 落盘
     if (!u->acc.pwd.empty() && !User::is_hashed(u->acc.pwd))
@@ -78,14 +68,13 @@ User* GradeSystem::login(Role r, const std::string& id, const std::string& pwd) 
     return u;
 }
 
-bool GradeSystem::is_locked(Role r, const std::string& id) const {
-    const User* u = find_user(r, id);
-    return u != nullptr && u->acc.locked;
+// 登录锁定功能已移除：这两个接口保留给 C 的 core_compat 编译期探测用，恒返回未锁定
+bool GradeSystem::is_locked(Role, const std::string&) const {
+    return false;
 }
 
-int GradeSystem::failed_login_attempts(Role r, const std::string& id) const {
-    const User* u = find_user(r, id);
-    return u == nullptr ? 0 : u->acc.failed_login_attempts;
+int GradeSystem::failed_login_attempts(Role, const std::string&) const {
+    return 0;
 }
 
 bool GradeSystem::unlock_account(Role r, const std::string& id) {

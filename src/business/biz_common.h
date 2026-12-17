@@ -40,12 +40,13 @@ std::vector<std::string> merge_subjects(const std::vector<std::string>& sys_subj
 // 打印排名表（学生端/教师端共用）
 // highlight 不为空时，会在该学生那一行加 “>>” 和 “← 我” 标记
 // score_label 是分数列的标题（总分 / 平均分 / 单科名）
+// show_score=false 时不输出分数列（学生端只看名次，不暴露其他同学的成绩）
 void print_rank_table(const std::vector<RankEntry>& ranks, const Student* highlight,
-                      const std::string& score_label = "总分");
+                      const std::string& score_label = "总分", bool show_score = true);
 
 // 同一张排名表，输出到指定流（导出报表时用）
 void print_rank_table(std::ostream& os, const std::vector<RankEntry>& ranks,
                       const Student* highlight,
-                      const std::string& score_label = "总分");
+                      const std::string& score_label = "总分", bool show_score = true);
 
 #endif // BIZ_COMMON_H

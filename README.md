@@ -17,7 +17,7 @@
 当前可运行状态：编译通过，三类角色都能登录；学生端 / 教师端功能完整；
 管理员登录后进入完整的管理员菜单（学生 / 教师 / 管理员账号、班级、科目、成绩、
 导入导出、统计可视化、操作日志、备份恢复、账号安全）；数据层（CRUD、班级、科目、
-批量导入、密码哈希、审计日志、写盘安全、登录失败锁定）已全部就绪。
+批量导入、密码哈希、审计日志、写盘安全）已全部就绪。
 
 - core 接口已冻结（只加不改），新增接口都会同步写到本文件 §五。
 - 回归测试：C 的 `tests/extra_selftest.cpp`（83 项，单独编译，见 §二）；
@@ -79,7 +79,7 @@ build-ui\ui\spring3_ui.exe            # 数据目录默认 ./data，也可传参
 
 | 角色 | 页面（标签页） |
 |---|---|
-| 学生 | 个人信息、我的成绩（含平均分/绩点）、排名（总分/平均分/单科，升降序）、登录记录、导出报表、修改密码 |
+| 学生 | 个人信息、我的成绩（含平均分/绩点）、排名（总分/平均分/单科，升降序；**只显示名次，不显示其他同学的成绩**）、登录记录、导出报表、修改密码 |
 | 教师 | 我的班级与学生、检索/编辑学生、录入成绩、成绩统计（含不及格）、班级排名、导出报表、修改密码 |
 | 管理员 | 账号管理（学生/教师/管理员：新建、编辑、分班、禁用、解锁、重置密码、删除、任教科目/班级）、班级管理（新建/编辑/删除）、科目管理（新增/改名/强删）、审计日志（含清空）、导入导出（接入 C 的 DataImporter / DataExporter） |
 
@@ -168,16 +168,18 @@ bool  modify_password(Role r, const std::string& id,
 bool  reset_password(Role r, const std::string& id, const std::string& newpwd); // 管理员
 bool  set_disabled(Role r, const std::string& id, bool disabled);               // 管理员
 
-// 登录失败锁定：密码连续错 3 次锁定账号；锁定期内密码对也不放行，需管理员解锁
-static constexpr int max_login_attempts();                 // 3
+// 登录失败锁定已按需求移除：login() 密码错误只返回 nullptr，不计数、不锁定。
+// 以下接口只为兼容 C 的 core_compat 编译期探测而保留：
+// is_locked 恒 false、failed_login_attempts 恒 0；unlock_account 清掉旧数据残留标记
+static constexpr int max_login_attempts();                 // 保留常量，不再生效
 bool  is_locked(Role r, const std::string& id) const;
 int   failed_login_attempts(Role r, const std::string& id) const;
-bool  unlock_account(Role r, const std::string& id);       // 清零失败次数并解锁
+bool  unlock_account(Role r, const std::string& id);
 // 密码强度（复用 C 的 extra::PasswordPolicy，见 include/extra/security.h）：
 //   至少 8 位、同时含字母和数字、不能有空白字符
 //   modify_password / reset_password 新密码不合格直接返回 false；
 //   add_student / add_teacher / add_admin / import_students_batch 同样校验初始密码
-//   reset_password 成功后会顺手清零失败次数并解锁
+//   reset_password 成功后会顺手清零旧数据里的锁定标记
 ```
 
 ### 查询（B / C 只用这些，不碰私有成员）
@@ -311,9 +313,9 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
   - 课程级实现：FNV-1a 不是密码学安全的 KDF，生产应换 bcrypt / scrypt / argon2。
 - 密码强度：统一走 `extra::PasswordPolicy`（`include/extra/security.h`）：
   至少 8 位、同时含字母和数字、不能有空白字符；不满足时写操作返回 `false` 且不改数据。
-- 账号安全字段：`account_info` 新增 `failed_login_attempts`（连续失败次数）和
-  `locked`（是否锁定）；旧 JSON 缺字段时按 `0 / false` 读取。密码错 3 次锁定，
-  登录成功或 `unlock_account` / `reset_password` 清零。
+- 账号安全字段：`account_info` 里的 `failed_login_attempts` / `locked` 仍保留
+  （兼容旧 JSON 和 C 的接口探测），但**登录锁定已移除**：密码错误不再计数、不会锁账号；
+  这两个字段在登录成功或 `unlock_account` / `reset_password` 时会被清零。
 - 备份：直接复制 `data/` 目录即可；恢复同理。
 
 ### 写盘安全（A 已实现）
@@ -373,7 +375,7 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
 | 任务 | 负责人 | 状态 |
 |---|---|---|
 | 管理员端菜单 / 导入导出 / 可视化 / 日志 / 备份 / 账号安全 | C | ✅ 已交付并合并（见 §十一） |
-| 登录失败锁定 / 解锁、清空日志、管理员列表、密码策略接入 | A | ✅ 已补齐 |
+| 解锁接口兼容、清空日志、管理员列表、密码策略接入（登录锁定已按需求移除） | A | ✅ 已补齐 |
 | Qt 界面（`ui/`，默认不编） | A | ✅ 登录 + 三端页面（含导入导出页） |
 | 清理 `business/biz_common.h` 过时注释 | B | ✅ 已做（PR #3） |
 | 演示种子数据（3 班 × 30 人 + 两次考试） | A/B | ✅ 已生成：`demo-data/` 的 CSV 与说明，完整数据已灌入本地 `data/` |
@@ -386,7 +388,7 @@ std::size_t count_scores_of_subject(const std::string& subject) const;
 - **课程设计报告**：A 写架构 / 类图 / 接口契约 / 持久化与安全；B 写排名与统计算法；
   C 写管理员端与导入导出；最后统一核对截图与数据。
 - **演示种子数据**：3 个班各 30 人、两次考试、几组同分（演示 1,1,3 并列规则）。
-- **答辩 PPT**：演示动线 + 架构图 + 亮点（写盘安全、密码哈希、批量导入回滚、登录锁定）。
+- **答辩 PPT**：演示动线 + 架构图 + 亮点（写盘安全、密码哈希、批量导入回滚、学生只看名次的隐私控制）。
 
 ---
 
@@ -399,10 +401,10 @@ C 需要的接口（`docs/C-对A的接口清单.md`）已全部由 A 补齐：
 | C 的接口需求 | A 的落实 |
 |---|---|
 | `all_admins()` | ✅ `GradeSystem.h` 已有（与 `all_students()` 同风格） |
-| 登录失败锁定：`is_locked` / `failed_login_attempts` / `unlock_account` + `account_info` 字段 | ✅ `model.h` 新增 `failed_login_attempts` / `locked`；`login()` 密码错 3 次锁定；`persistence.cpp` 序列化 |
+| 登录失败锁定：`is_locked` / `failed_login_attempts` / `unlock_account` + `account_info` 字段 | ✅ 接口与字段均保留（兼容 C 的探测）；**按需求已移除锁定行为**：`login()` 不再计数/锁定，`is_locked` 恒 false，旧数据残留标记在登录时清除 |
 | `clear_logs()` | ✅ 清空并 `save()`，失败回滚；不自动追加日志 |
 | 密码强度 `extra::PasswordPolicy` | ✅ `modify_password` / `reset_password` / `add_*` / `import_students_batch` 统一校验；B 的菜单和 Qt 界面的提示同步成同一规则 |
-| （可选）`reset_password` 解除锁定 | ✅ 已做 |
+| （可选）`reset_password` 解除锁定 | ✅ 仍会清零旧数据里的锁定标记 |
 | （可选）删科目 / 改科目名同步 `Teacher::subjects` | ✅ `remove_subject` / `rename_subject` 同步 |
 
 C 的 `include/extra/core_compat.h` 是编译期探测（有接口就调用、没有就提示），

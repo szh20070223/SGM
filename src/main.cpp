@@ -75,10 +75,7 @@ int main(int argc, char* argv[]) {
 
         User* u = sys.login(role, id, pwd);
         if (u == nullptr) {
-            if (sys.is_locked(role, id))
-                std::cout << "登录失败：账号已被锁定，请联系管理员解锁。\n";
-            else
-                std::cout << "登录失败：账号不存在、密码错误或账号已被禁用。\n";
+            std::cout << "登录失败：账号不存在、密码错误或账号已被禁用。\n";
             continue;
         }
         std::cout << "欢迎，" << u->acc.name << "（" << u->role_name() << "）\n";

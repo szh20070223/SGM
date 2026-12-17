@@ -67,11 +67,13 @@ std::vector<std::string> merge_subjects(const std::vector<std::string>& sys_subj
 }
 
 void print_rank_table(std::ostream& os, const std::vector<RankEntry>& ranks,
-                      const Student* highlight, const std::string& score_label) {
+                      const Student* highlight, const std::string& score_label,
+                      bool show_score) {
     os << "    " << pad_left("名次", 5) << "  "
        << pad_right("学号", 13)
-       << pad_right("姓名", 11)
-       << pad_left(score_label, 8) << '\n';
+       << pad_right("姓名", 11);
+    if (show_score) os << pad_left(score_label, 8);
+    os << '\n';
 
     for (const auto& r : ranks) {
         const bool me = (highlight != nullptr && r.stu == highlight);
@@ -81,13 +83,13 @@ void print_rank_table(std::ostream& os, const std::vector<RankEntry>& ranks,
         os << (me ? ">>" : "  ") << "  "
            << pad_left(rank_text, 5) << "  "
            << pad_right(r.stu->acc.id, 13)
-           << pad_right(r.stu->acc.name, 11)
-           << pad_left(fmt1(r.score), 8)
-           << (me ? "  ← 我" : "") << '\n';
+           << pad_right(r.stu->acc.name, 11);
+        if (show_score) os << pad_left(fmt1(r.score), 8);
+        os << (me ? "  ← 我" : "") << '\n';
     }
 }
 
 void print_rank_table(const std::vector<RankEntry>& ranks, const Student* highlight,
-                      const std::string& score_label) {
-    print_rank_table(std::cout, ranks, highlight, score_label);
+                      const std::string& score_label, bool show_score) {
+    print_rank_table(std::cout, ranks, highlight, score_label, show_score);
 }

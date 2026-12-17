@@ -1404,7 +1404,7 @@ void AdminMenu::menu_security() {
         hr();
         std::cout << "【账号安全】\n";
         hr();
-        std::cout << "  1. 解锁账号（需 A 的 unlock_account 接口）\n"
+        std::cout << "  1. 解锁账号（登录锁定已移除，仅清理旧数据标记）\n"
                      "  2. 重置指定账号密码\n"
                      "  3. 批量重置账号密码（按角色）\n"
                      "  0. 返回\n";
